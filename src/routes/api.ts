@@ -1,5 +1,6 @@
 import { Hono } from 'hono';
 import type { Bindings } from '../types';
+import { extractPasscode, verifyPasscode } from '../utils/auth';
 import { generateUniqueShortCode } from '../utils/id';
 import { validateShortenInput } from '../utils/validator';
 
@@ -10,6 +11,16 @@ apiRoutes.get('/health', (c) => {
 });
 
 apiRoutes.post('/shorten', async (c) => {
+  const expectedPasscode = c.env.ADMIN_PASSCODE;
+  if (!expectedPasscode) {
+    return c.json({ error: 'サーバーのパスコード設定が未完了です。' }, 503);
+  }
+
+  const providedPasscode = extractPasscode(c.req.raw.headers);
+  if (!verifyPasscode(providedPasscode, expectedPasscode)) {
+    return c.json({ error: '認証エラー：パスコードが正しくありません。' }, 401);
+  }
+
   let body: Record<string, unknown>;
   try {
     body = await c.req.json();

@@ -1,6 +1,16 @@
 import { SELF } from 'cloudflare:test';
 import { describe, expect, it } from 'vitest';
 
+const TEST_PASSCODE = 'test-passcode-123';
+
+function authHeaders(extra: Record<string, string> = {}): Record<string, string> {
+  return {
+    'Content-Type': 'application/json',
+    'X-Admin-Passcode': TEST_PASSCODE,
+    ...extra,
+  };
+}
+
 describe('cf-edge-shortener', () => {
   it('GET / はステータス 200 で HTML を返す', async () => {
     const res = await SELF.fetch('http://localhost:8787/');
@@ -9,19 +19,51 @@ describe('cf-edge-shortener', () => {
     const html = await res.text();
     expect(html).toContain('Edge Shortener');
     expect(html).toContain('shorten-form');
+    expect(html).toContain('passcode-input');
   });
 
-  it('GET /api/health は { status: "ok" } を返す', async () => {
+  it('GET /api/health は認証なしで { status: "ok" } を返す', async () => {
     const res = await SELF.fetch('http://localhost:8787/api/health');
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ status: 'ok' });
   });
 
-  it('POST /api/shorten で短縮コードを生成し(201)、GET /:code で 302 リダイレクトされる', async () => {
+  it('POST /api/shorten はパスコード未指定または不正時に 401 Unauthorized を返す', async () => {
+    const noAuthRes = await SELF.fetch('http://localhost:8787/api/shorten', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ url: 'https://example.com' }),
+    });
+    expect(noAuthRes.status).toBe(401);
+
+    const wrongAuthRes = await SELF.fetch('http://localhost:8787/api/shorten', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Admin-Passcode': 'wrong-passcode',
+      },
+      body: JSON.stringify({ url: 'https://example.com' }),
+    });
+    expect(wrongAuthRes.status).toBe(401);
+  });
+
+  it('POST /api/shorten は Authorization: Bearer でも認証できる', async () => {
+    const res = await SELF.fetch('http://localhost:8787/api/shorten', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${TEST_PASSCODE}`,
+      },
+      body: JSON.stringify({ url: 'https://example.com/bearer-test' }),
+    });
+    expect(res.status).toBe(201);
+  });
+
+  it('POST /api/shorten で短縮コードを生成し(201)、GET /:code は認証なしで 302 リダイレクトされる', async () => {
     const targetUrl = 'https://example.com/very/long/path?foo=bar';
     const createRes = await SELF.fetch('http://localhost:8787/api/shorten', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: authHeaders(),
       body: JSON.stringify({ url: targetUrl }),
     });
 
@@ -49,7 +91,7 @@ describe('cf-edge-shortener', () => {
 
     const firstRes = await SELF.fetch('http://localhost:8787/api/shorten', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: authHeaders(),
       body: JSON.stringify({ url: targetUrl, customCode }),
     });
     expect(firstRes.status).toBe(201);
@@ -63,7 +105,7 @@ describe('cf-edge-shortener', () => {
 
     const duplicateRes = await SELF.fetch('http://localhost:8787/api/shorten', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: authHeaders(),
       body: JSON.stringify({ url: 'https://example.com/other', customCode }),
     });
     expect(duplicateRes.status).toBe(409);
@@ -87,7 +129,7 @@ describe('cf-edge-shortener', () => {
     for (const url of invalidUrls) {
       const res = await SELF.fetch('http://localhost:8787/api/shorten', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: authHeaders(),
         body: JSON.stringify({ url }),
       });
       expect(res.status).toBe(400);
@@ -100,7 +142,7 @@ describe('cf-edge-shortener', () => {
     for (const customCode of invalidCodes) {
       const res = await SELF.fetch('http://localhost:8787/api/shorten', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: authHeaders(),
         body: JSON.stringify({ url: 'https://example.com', customCode }),
       });
       expect(res.status).toBe(400);
@@ -110,7 +152,7 @@ describe('cf-edge-shortener', () => {
   it('不正な JSON ボディの場合は 400 Bad Request を返す', async () => {
     const res = await SELF.fetch('http://localhost:8787/api/shorten', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: authHeaders(),
       body: '{invalid-json',
     });
     expect(res.status).toBe(400);

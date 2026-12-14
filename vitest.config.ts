@@ -5,6 +5,11 @@ export default defineConfig({
   plugins: [
     cloudflareTest({
       wrangler: { configPath: './wrangler.jsonc' },
+      miniflare: {
+        bindings: {
+          ADMIN_PASSCODE: 'test-passcode-123',
+        },
+      },
     }),
   ],
 });

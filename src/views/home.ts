@@ -62,7 +62,8 @@ export function renderHomePage(): string {
       margin-bottom: 6px;
     }
     input[type="url"],
-    input[type="text"] {
+    input[type="text"],
+    input[type="password"] {
       width: 100%;
       padding: 11px 14px;
       font-size: 0.95rem;
@@ -183,6 +184,19 @@ export function renderHomePage(): string {
         <div class="hint">英数字とハイフンのみ（3〜20文字）。未指定時はランダム6文字を自動生成します。</div>
       </div>
 
+      <div class="field">
+        <label for="passcode-input">管理者パスコード</label>
+        <input
+          id="passcode-input"
+          name="passcode"
+          type="password"
+          placeholder="パスコードを入力"
+          autocomplete="current-password"
+          required
+        />
+        <div class="hint">自分専用の作成保護用パスコードです（タブを閉じるまで保持されます）。</div>
+      </div>
+
       <button id="submit-btn" type="submit">短縮する</button>
     </form>
 
@@ -193,8 +207,14 @@ export function renderHomePage(): string {
     const form = document.getElementById('shorten-form');
     const urlInput = document.getElementById('url-input');
     const customCodeInput = document.getElementById('custom-code-input');
+    const passcodeInput = document.getElementById('passcode-input');
     const submitBtn = document.getElementById('submit-btn');
     const resultBox = document.getElementById('result-box');
+
+    const savedPasscode = sessionStorage.getItem('adminPasscode');
+    if (savedPasscode) {
+      passcodeInput.value = savedPasscode;
+    }
 
     function showError(message) {
       resultBox.className = 'message error';
@@ -251,19 +271,28 @@ export function renderHomePage(): string {
         payload.customCode = customCode;
       }
 
+      const passcode = passcodeInput.value;
+
       try {
         const res = await fetch('/api/shorten', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: {
+            'Content-Type': 'application/json',
+            'X-Admin-Passcode': passcode,
+          },
           body: JSON.stringify(payload),
         });
         const data = await res.json();
 
         if (!res.ok) {
+          if (res.status === 401) {
+            sessionStorage.removeItem('adminPasscode');
+          }
           showError(data.error || '短縮URLの発行に失敗しました。');
           return;
         }
 
+        sessionStorage.setItem('adminPasscode', passcode);
         showSuccess(data.shortUrl);
       } catch {
         showError('通信エラーが発生しました。');

@@ -20,6 +20,12 @@ npm install
 
 ## ローカル開発（動作確認）
 
+ローカル実行時は、リポジトリルートに `.dev.vars` を作成して作成保護用パスコードを設定します（`.gitignore` により Git には含まれません）：
+
+```ini
+ADMIN_PASSCODE=local-dev-passcode
+```
+
 ```bash
 npm run dev
 ```
@@ -28,7 +34,7 @@ npm run dev
 
 - `GET /`: 動作確認用 Web UI
 - `GET /api/health`: ヘルスチェック（`{ "status": "ok" }`）
-- `POST /api/shorten`: 短縮URL発行 API
+- `POST /api/shorten`: 短縮URL発行 API（`X-Admin-Passcode` または `Authorization: Bearer <passcode>` ヘッダー必須）
   ```json
   {
     "url": "https://example.com/very/long/path",
@@ -59,7 +65,11 @@ npx tsc --noEmit
    ```
 3. **`wrangler.jsonc` の更新**  
    コマンド出力に表示された `id` を、`wrangler.jsonc` の `kv_namespaces[0].id`（現在は `local-dev-placeholder-id`）に置き換えます。
-4. **デプロイ**
+4. **管理者パスコード（Secret）を登録**
+   ```bash
+   npx wrangler secret put ADMIN_PASSCODE
+   ```
+5. **デプロイ**
    ```bash
    npx wrangler deploy
    ```
