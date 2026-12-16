@@ -1,3 +1,6 @@
+import type { MiddlewareHandler } from 'hono';
+import type { Bindings } from '../types';
+
 /**
  * 定数時間比較でパスコードを検証する（タイミング攻撃対策）。
  */
@@ -37,3 +40,20 @@ export function extractPasscode(headers: Headers): string | undefined {
 
   return undefined;
 }
+
+/**
+ * 管理者パスコードを検証する Hono ミドルウェア。
+ */
+export const requireAdminPasscode: MiddlewareHandler<{ Bindings: Bindings }> = async (c, next) => {
+  const expectedPasscode = c.env.ADMIN_PASSCODE;
+  if (!expectedPasscode) {
+    return c.json({ error: 'サーバーのパスコード設定が未完了です。' }, 503);
+  }
+
+  const providedPasscode = extractPasscode(c.req.raw.headers);
+  if (!verifyPasscode(providedPasscode, expectedPasscode)) {
+    return c.json({ error: '認証エラー：パスコードが正しくありません。' }, 401);
+  }
+
+  await next();
+};

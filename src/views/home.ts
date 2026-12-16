@@ -35,7 +35,7 @@ export function renderHomePage(): string {
     }
     .container {
       width: 100%;
-      max-width: 560px;
+      max-width: 640px;
       background: var(--card);
       border: 1px solid var(--border);
       border-radius: 14px;
@@ -151,6 +151,117 @@ export function renderHomePage(): string {
     .copy-btn:hover {
       background: #f1f5f9;
     }
+    .divider {
+      margin: 28px 0 24px;
+      border: 0;
+      border-top: 1px solid var(--border);
+    }
+    .panel-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 12px;
+    }
+    .panel-title {
+      margin: 0;
+      font-size: 1.08rem;
+    }
+    .secondary-btn {
+      padding: 8px 12px;
+      font-size: 0.84rem;
+      font-weight: 600;
+      color: var(--text);
+      background: #fff;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    .secondary-btn:hover {
+      background: #f8fafc;
+    }
+    .secondary-btn:disabled {
+      opacity: 0.6;
+      cursor: not-allowed;
+    }
+    .panel-note {
+      margin: 0 0 12px;
+      font-size: 0.78rem;
+      color: var(--muted);
+    }
+    .url-list {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .url-item {
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px;
+      background: #fcfcfd;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .url-item-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .url-item-code {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 0.88rem;
+      font-weight: 600;
+      color: var(--primary-hover);
+      text-decoration: none;
+    }
+    .url-item-code:hover {
+      text-decoration: underline;
+    }
+    .url-item-actions {
+      display: flex;
+      gap: 6px;
+    }
+    .danger-btn {
+      padding: 6px 10px;
+      font-size: 0.8rem;
+      font-weight: 600;
+      color: var(--error);
+      background: #fff;
+      border: 1px solid #fecaca;
+      border-radius: 6px;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    .danger-btn:hover {
+      background: var(--error-bg);
+    }
+    .danger-btn:disabled {
+      opacity: 0.6;
+      cursor: not-allowed;
+    }
+    .url-item-original {
+      font-size: 0.82rem;
+      color: var(--muted);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .empty-state {
+      padding: 16px;
+      text-align: center;
+      font-size: 0.88rem;
+      color: var(--muted);
+      border: 1px dashed var(--border);
+      border-radius: 10px;
+    }
+    .load-more-wrap {
+      margin-top: 12px;
+      text-align: center;
+    }
   </style>
 </head>
 <body>
@@ -201,6 +312,21 @@ export function renderHomePage(): string {
     </form>
 
     <div id="result-box" class="message" role="status" aria-live="polite"></div>
+
+    <hr class="divider" />
+
+    <section aria-labelledby="admin-panel-title">
+      <div class="panel-header">
+        <h2 id="admin-panel-title" class="panel-title">登録済み URL 一覧（管理パネル）</h2>
+        <button id="refresh-list-btn" type="button" class="secondary-btn">一覧を読み込む</button>
+      </div>
+      <p class="panel-note">※ Workers KV の特性上、作成・削除直後の再読み込みで反映まで数秒かかる場合があります。</p>
+      <div id="list-status" class="message" role="status" aria-live="polite"></div>
+      <div id="url-list" class="url-list"></div>
+      <div id="load-more-wrap" class="load-more-wrap" style="display: none;">
+        <button id="load-more-btn" type="button" class="secondary-btn">さらに読み込む</button>
+      </div>
+    </section>
   </main>
 
   <script>
@@ -210,6 +336,13 @@ export function renderHomePage(): string {
     const passcodeInput = document.getElementById('passcode-input');
     const submitBtn = document.getElementById('submit-btn');
     const resultBox = document.getElementById('result-box');
+    const refreshListBtn = document.getElementById('refresh-list-btn');
+    const listStatus = document.getElementById('list-status');
+    const urlListEl = document.getElementById('url-list');
+    const loadMoreWrap = document.getElementById('load-more-wrap');
+    const loadMoreBtn = document.getElementById('load-more-btn');
+
+    let nextCursor = null;
 
     const savedPasscode = sessionStorage.getItem('adminPasscode');
     if (savedPasscode) {
@@ -294,12 +427,177 @@ export function renderHomePage(): string {
 
         sessionStorage.setItem('adminPasscode', passcode);
         showSuccess(data.shortUrl);
+        loadUrls(true);
       } catch {
         showError('通信エラーが発生しました。');
       } finally {
         submitBtn.disabled = false;
       }
     });
+
+    function showListError(message) {
+      listStatus.className = 'message error';
+      listStatus.textContent = message;
+    }
+
+    function clearListStatus() {
+      listStatus.className = 'message';
+      listStatus.textContent = '';
+    }
+
+    function renderEmptyState(text) {
+      urlListEl.innerHTML = '';
+      const empty = document.createElement('div');
+      empty.className = 'empty-state';
+      empty.textContent = text;
+      urlListEl.appendChild(empty);
+    }
+
+    function createUrlItemElement(item) {
+      const card = document.createElement('div');
+      card.className = 'url-item';
+
+      const top = document.createElement('div');
+      top.className = 'url-item-top';
+
+      const codeLink = document.createElement('a');
+      codeLink.className = 'url-item-code';
+      codeLink.href = item.shortUrl;
+      codeLink.target = '_blank';
+      codeLink.rel = 'noopener noreferrer';
+      codeLink.textContent = '/' + item.code;
+
+      const actions = document.createElement('div');
+      actions.className = 'url-item-actions';
+
+      const copyBtn = document.createElement('button');
+      copyBtn.type = 'button';
+      copyBtn.className = 'copy-btn';
+      copyBtn.style.padding = '6px 10px';
+      copyBtn.style.fontSize = '0.8rem';
+      copyBtn.textContent = 'コピー';
+      copyBtn.addEventListener('click', async () => {
+        try {
+          await navigator.clipboard.writeText(item.shortUrl);
+          copyBtn.textContent = 'コピー済み';
+          setTimeout(() => {
+            copyBtn.textContent = 'コピー';
+          }, 2000);
+        } catch {
+          copyBtn.textContent = '失敗';
+        }
+      });
+
+      const deleteBtn = document.createElement('button');
+      deleteBtn.type = 'button';
+      deleteBtn.className = 'danger-btn';
+      deleteBtn.textContent = '削除';
+      deleteBtn.addEventListener('click', async () => {
+        if (!confirm('短縮URL「/' + item.code + '」を削除しますか？')) {
+          return;
+        }
+        deleteBtn.disabled = true;
+        clearListStatus();
+        try {
+          const res = await fetch('/api/urls/' + encodeURIComponent(item.code), {
+            method: 'DELETE',
+            headers: { 'X-Admin-Passcode': passcodeInput.value },
+          });
+          const data = await res.json();
+          if (!res.ok) {
+            showListError(data.error || '削除に失敗しました。');
+            deleteBtn.disabled = false;
+            return;
+          }
+          card.remove();
+          if (urlListEl.children.length === 0) {
+            renderEmptyState('登録されている短縮URLはありません。');
+          }
+        } catch {
+          showListError('削除中に通信エラーが発生しました。');
+          deleteBtn.disabled = false;
+        }
+      });
+
+      actions.appendChild(copyBtn);
+      actions.appendChild(deleteBtn);
+      top.appendChild(codeLink);
+      top.appendChild(actions);
+
+      const original = document.createElement('div');
+      original.className = 'url-item-original';
+      original.title = item.originalUrl;
+      original.textContent = item.originalUrl;
+
+      card.appendChild(top);
+      card.appendChild(original);
+      return card;
+    }
+
+    async function loadUrls(reset) {
+      const passcode = passcodeInput.value;
+      if (!passcode) {
+        showListError('一覧を表示するには上の「管理者パスコード」を入力してください。');
+        return;
+      }
+
+      clearListStatus();
+      refreshListBtn.disabled = true;
+      loadMoreBtn.disabled = true;
+
+      if (reset) {
+        nextCursor = null;
+      }
+
+      const params = new URLSearchParams({ limit: '50' });
+      if (!reset && nextCursor) {
+        params.set('cursor', nextCursor);
+      }
+
+      try {
+        const res = await fetch('/api/urls?' + params.toString(), {
+          headers: { 'X-Admin-Passcode': passcode },
+        });
+        const data = await res.json();
+
+        if (!res.ok) {
+          if (res.status === 401) {
+            sessionStorage.removeItem('adminPasscode');
+          }
+          showListError(data.error || '一覧の取得に失敗しました。');
+          return;
+        }
+
+        sessionStorage.setItem('adminPasscode', passcode);
+
+        if (reset) {
+          urlListEl.innerHTML = '';
+        }
+
+        if (reset && data.items.length === 0) {
+          renderEmptyState('登録されている短縮URLはありません。');
+        } else {
+          for (const item of data.items) {
+            urlListEl.appendChild(createUrlItemElement(item));
+          }
+        }
+
+        nextCursor = data.cursor;
+        loadMoreWrap.style.display = data.listComplete ? 'none' : 'block';
+      } catch {
+        showListError('一覧取得中に通信エラーが発生しました。');
+      } finally {
+        refreshListBtn.disabled = false;
+        loadMoreBtn.disabled = false;
+      }
+    }
+
+    refreshListBtn.addEventListener('click', () => loadUrls(true));
+    loadMoreBtn.addEventListener('click', () => loadUrls(false));
+
+    if (savedPasscode) {
+      loadUrls(true);
+    }
   </script>
 </body>
 </html>`;
