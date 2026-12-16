@@ -1,6 +1,6 @@
 import { Hono } from 'hono';
 import type { Bindings } from '../types';
-import { extractPasscode, verifyPasscode } from '../utils/auth';
+import { requireAdminPasscode } from '../utils/auth';
 import { generateUniqueShortCode } from '../utils/id';
 import { validateShortenInput } from '../utils/validator';
 
@@ -10,17 +10,7 @@ apiRoutes.get('/health', (c) => {
   return c.json({ status: 'ok' }, 200);
 });
 
-apiRoutes.post('/shorten', async (c) => {
-  const expectedPasscode = c.env.ADMIN_PASSCODE;
-  if (!expectedPasscode) {
-    return c.json({ error: 'サーバーのパスコード設定が未完了です。' }, 503);
-  }
-
-  const providedPasscode = extractPasscode(c.req.raw.headers);
-  if (!verifyPasscode(providedPasscode, expectedPasscode)) {
-    return c.json({ error: '認証エラー：パスコードが正しくありません。' }, 401);
-  }
-
+apiRoutes.post('/shorten', requireAdminPasscode, async (c) => {
   let body: Record<string, unknown>;
   try {
     body = await c.req.json();
@@ -60,4 +50,48 @@ apiRoutes.post('/shorten', async (c) => {
     },
     201
   );
+});
+
+apiRoutes.get('/urls', requireAdminPasscode, async (c) => {
+  const rawLimit = Number(c.req.query('limit') ?? '50');
+  const limit = Number.isFinite(rawLimit) ? Math.min(Math.max(Math.trunc(rawLimit), 1), 100) : 50;
+  const cursor = c.req.query('cursor') || undefined;
+
+  const listResult = await c.env.URLS_KV.list({ limit, cursor });
+  const requestOrigin = new URL(c.req.url).origin;
+
+  const entries = await Promise.all(
+    listResult.keys.map(async (key) => {
+      const originalUrl = await c.env.URLS_KV.get(key.name);
+      if (originalUrl === null) {
+        return null;
+      }
+      return {
+        code: key.name,
+        shortUrl: `${requestOrigin}/${key.name}`,
+        originalUrl,
+      };
+    })
+  );
+
+  return c.json(
+    {
+      items: entries.filter((item): item is NonNullable<typeof item> => item !== null),
+      listComplete: listResult.list_complete,
+      cursor: listResult.list_complete ? null : listResult.cursor,
+    },
+    200
+  );
+});
+
+apiRoutes.delete('/urls/:code', requireAdminPasscode, async (c) => {
+  const code = c.req.param('code');
+  const existing = await c.env.URLS_KV.get(code);
+
+  if (existing === null) {
+    return c.json({ error: '指定された短縮URLは見つかりませんでした。' }, 404);
+  }
+
+  await c.env.URLS_KV.delete(code);
+  return c.json({ deleted: code }, 200);
 });

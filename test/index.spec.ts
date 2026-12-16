@@ -20,6 +20,8 @@ describe('cf-edge-shortener', () => {
     expect(html).toContain('Edge Shortener');
     expect(html).toContain('shorten-form');
     expect(html).toContain('passcode-input');
+    expect(html).toContain('admin-panel-title');
+    expect(html).toContain('url-list');
   });
 
   it('GET /api/health は認証なしで { status: "ok" } を返す', async () => {
@@ -161,5 +163,101 @@ describe('cf-edge-shortener', () => {
   it('存在しない短縮コードへのアクセスは 404 Not Found を返す', async () => {
     const res = await SELF.fetch('http://localhost:8787/nonexistent-code-999');
     expect(res.status).toBe(404);
+  });
+
+  it('GET /api/urls は認証なし/不正時に 401 を返し、認証済みで登録一覧とページネーションを返す', async () => {
+    const noAuthRes = await SELF.fetch('http://localhost:8787/api/urls');
+    expect(noAuthRes.status).toBe(401);
+
+    const wrongAuthRes = await SELF.fetch('http://localhost:8787/api/urls', {
+      headers: { 'X-Admin-Passcode': 'wrong-passcode' },
+    });
+    expect(wrongAuthRes.status).toBe(401);
+
+    const entries = [
+      { url: 'https://example.com/list-1', customCode: 'list-item-1' },
+      { url: 'https://example.com/list-2', customCode: 'list-item-2' },
+      { url: 'https://example.com/list-3', customCode: 'list-item-3' },
+    ];
+    for (const entry of entries) {
+      const createRes = await SELF.fetch('http://localhost:8787/api/shorten', {
+        method: 'POST',
+        headers: authHeaders(),
+        body: JSON.stringify(entry),
+      });
+      expect(createRes.status).toBe(201);
+    }
+
+    const page1Res = await SELF.fetch('http://localhost:8787/api/urls?limit=2', {
+      headers: { 'X-Admin-Passcode': TEST_PASSCODE },
+    });
+    expect(page1Res.status).toBe(200);
+    const page1 = (await page1Res.json()) as {
+      items: Array<{ code: string; shortUrl: string; originalUrl: string }>;
+      listComplete: boolean;
+      cursor: string | null;
+    };
+    expect(page1.items.length).toBe(2);
+    expect(page1.listComplete).toBe(false);
+    expect(typeof page1.cursor).toBe('string');
+
+    const collected = [...page1.items];
+    let cursor = page1.cursor;
+    let listComplete = page1.listComplete;
+
+    while (!listComplete && cursor) {
+      const nextRes = await SELF.fetch(
+        `http://localhost:8787/api/urls?limit=2&cursor=${encodeURIComponent(cursor)}`,
+        { headers: { 'X-Admin-Passcode': TEST_PASSCODE } }
+      );
+      expect(nextRes.status).toBe(200);
+      const nextPage = (await nextRes.json()) as {
+        items: Array<{ code: string; shortUrl: string; originalUrl: string }>;
+        listComplete: boolean;
+        cursor: string | null;
+      };
+      expect(nextPage.items.length).toBeLessThanOrEqual(2);
+      collected.push(...nextPage.items);
+      cursor = nextPage.cursor;
+      listComplete = nextPage.listComplete;
+    }
+
+    expect(listComplete).toBe(true);
+    expect(cursor).toBeNull();
+
+    const collectedMap = new Map(collected.map((item) => [item.code, item]));
+    expect(collectedMap.get('list-item-1')?.originalUrl).toBe('https://example.com/list-1');
+    expect(collectedMap.get('list-item-2')?.originalUrl).toBe('https://example.com/list-2');
+    expect(collectedMap.get('list-item-3')?.originalUrl).toBe('https://example.com/list-3');
+  });
+
+  it('DELETE /api/urls/:code は認証・存在確認を行い、削除後は GET /:code が 404 になる', async () => {
+    const noAuthRes = await SELF.fetch('http://localhost:8787/api/urls/some-code', {
+      method: 'DELETE',
+    });
+    expect(noAuthRes.status).toBe(401);
+
+    const notFoundRes = await SELF.fetch('http://localhost:8787/api/urls/missing-code-123', {
+      method: 'DELETE',
+      headers: { 'X-Admin-Passcode': TEST_PASSCODE },
+    });
+    expect(notFoundRes.status).toBe(404);
+
+    const createRes = await SELF.fetch('http://localhost:8787/api/shorten', {
+      method: 'POST',
+      headers: authHeaders(),
+      body: JSON.stringify({ url: 'https://example.com/to-delete', customCode: 'delete-me' }),
+    });
+    expect(createRes.status).toBe(201);
+
+    const deleteRes = await SELF.fetch('http://localhost:8787/api/urls/delete-me', {
+      method: 'DELETE',
+      headers: { 'X-Admin-Passcode': TEST_PASSCODE },
+    });
+    expect(deleteRes.status).toBe(200);
+    expect(await deleteRes.json()).toEqual({ deleted: 'delete-me' });
+
+    const afterDeleteRes = await SELF.fetch('http://localhost:8787/delete-me');
+    expect(afterDeleteRes.status).toBe(404);
   });
 });
