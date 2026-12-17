@@ -19,7 +19,12 @@ apiRoutes.post('/shorten', requireAdminPasscode, async (c) => {
   }
 
   const requestOrigin = new URL(c.req.url).origin;
-  const validation = validateShortenInput(body?.url, body?.customCode, requestOrigin);
+  const validation = validateShortenInput(
+    body?.url,
+    body?.customCode,
+    requestOrigin,
+    body?.ttlSeconds
+  );
 
   if (!validation.valid) {
     return c.json({ error: validation.error }, 400);
@@ -40,13 +45,22 @@ apiRoutes.post('/shorten', requireAdminPasscode, async (c) => {
     code = generated;
   }
 
-  await c.env.URLS_KV.put(code, validation.url);
+  await c.env.URLS_KV.put(
+    code,
+    validation.url,
+    validation.ttlSeconds ? { expirationTtl: validation.ttlSeconds } : undefined
+  );
+
+  const expiresAt = validation.ttlSeconds
+    ? new Date(Date.now() + validation.ttlSeconds * 1000).toISOString()
+    : null;
 
   return c.json(
     {
       code,
       shortUrl: `${requestOrigin}/${code}`,
       originalUrl: validation.url,
+      expiresAt,
     },
     201
   );
@@ -70,6 +84,7 @@ apiRoutes.get('/urls', requireAdminPasscode, async (c) => {
         code: key.name,
         shortUrl: `${requestOrigin}/${key.name}`,
         originalUrl,
+        expiresAt: key.expiration ? new Date(key.expiration * 1000).toISOString() : null,
       };
     })
   );
