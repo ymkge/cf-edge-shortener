@@ -20,6 +20,7 @@ describe('cf-edge-shortener', () => {
     expect(html).toContain('Edge Shortener');
     expect(html).toContain('shorten-form');
     expect(html).toContain('passcode-input');
+    expect(html).toContain('ttl-select');
     expect(html).toContain('admin-panel-title');
     expect(html).toContain('url-list');
   });
@@ -74,11 +75,13 @@ describe('cf-edge-shortener', () => {
       code: string;
       shortUrl: string;
       originalUrl: string;
+      expiresAt: string | null;
     };
 
     expect(created.code).toMatch(/^[a-zA-Z0-9]{6}$/);
     expect(created.shortUrl).toBe(`http://localhost:8787/${created.code}`);
     expect(created.originalUrl).toBe(targetUrl);
+    expect(created.expiresAt).toBeNull();
 
     const redirectRes = await SELF.fetch(`http://localhost:8787/${created.code}`, {
       redirect: 'manual',
@@ -259,5 +262,53 @@ describe('cf-edge-shortener', () => {
 
     const afterDeleteRes = await SELF.fetch('http://localhost:8787/delete-me');
     expect(afterDeleteRes.status).toBe(404);
+  });
+
+  it('ttlSeconds 指定時は有効期限付きで登録(201)され、GET /api/urls でも expiresAt が取得できる', async () => {
+    const createRes = await SELF.fetch('http://localhost:8787/api/shorten', {
+      method: 'POST',
+      headers: authHeaders(),
+      body: JSON.stringify({
+        url: 'https://example.com/with-ttl',
+        customCode: 'ttl-link-1',
+        ttlSeconds: 3600,
+      }),
+    });
+
+    expect(createRes.status).toBe(201);
+    const created = (await createRes.json()) as {
+      code: string;
+      expiresAt: string | null;
+    };
+    expect(created.code).toBe('ttl-link-1');
+    expect(typeof created.expiresAt).toBe('string');
+    expect(Number.isNaN(Date.parse(created.expiresAt!))).toBe(false);
+
+    const listRes = await SELF.fetch('http://localhost:8787/api/urls?limit=100', {
+      headers: { 'X-Admin-Passcode': TEST_PASSCODE },
+    });
+    expect(listRes.status).toBe(200);
+    const listBody = (await listRes.json()) as {
+      items: Array<{ code: string; expiresAt: string | null }>;
+    };
+    const found = listBody.items.find((item) => item.code === 'ttl-link-1');
+    expect(found).toBeDefined();
+    expect(typeof found?.expiresAt).toBe('string');
+  });
+
+  it('不正な ttlSeconds は 400 Bad Request を返す', async () => {
+    const invalidTtls: unknown[] = [59, 0, -10, 1.5, '3600', 31_536_001];
+
+    for (const ttlSeconds of invalidTtls) {
+      const res = await SELF.fetch('http://localhost:8787/api/shorten', {
+        method: 'POST',
+        headers: authHeaders(),
+        body: JSON.stringify({
+          url: 'https://example.com/invalid-ttl',
+          ttlSeconds,
+        }),
+      });
+      expect(res.status).toBe(400);
+    }
   });
 });

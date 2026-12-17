@@ -63,16 +63,20 @@ export function renderHomePage(): string {
     }
     input[type="url"],
     input[type="text"],
-    input[type="password"] {
+    input[type="password"],
+    select {
       width: 100%;
       padding: 11px 14px;
       font-size: 0.95rem;
       border: 1px solid var(--border);
       border-radius: 8px;
       outline: none;
+      background: #fff;
+      color: var(--text);
       transition: border-color 0.15s;
     }
-    input:focus {
+    input:focus,
+    select:focus {
       border-color: var(--primary);
     }
     .hint {
@@ -250,6 +254,10 @@ export function renderHomePage(): string {
       text-overflow: ellipsis;
       white-space: nowrap;
     }
+    .url-item-meta {
+      font-size: 0.76rem;
+      color: var(--muted);
+    }
     .empty-state {
       padding: 16px;
       text-align: center;
@@ -296,6 +304,18 @@ export function renderHomePage(): string {
       </div>
 
       <div class="field">
+        <label for="ttl-select">有効期限（任意）</label>
+        <select id="ttl-select" name="ttlSeconds">
+          <option value="">無期限</option>
+          <option value="3600">1時間</option>
+          <option value="86400">24時間</option>
+          <option value="604800">7日間</option>
+          <option value="2592000">30日間</option>
+        </select>
+        <div class="hint">期限を設定すると、経過後に自動で無効化・削除されます。</div>
+      </div>
+
+      <div class="field">
         <label for="passcode-input">管理者パスコード</label>
         <input
           id="passcode-input"
@@ -333,6 +353,7 @@ export function renderHomePage(): string {
     const form = document.getElementById('shorten-form');
     const urlInput = document.getElementById('url-input');
     const customCodeInput = document.getElementById('custom-code-input');
+    const ttlSelect = document.getElementById('ttl-select');
     const passcodeInput = document.getElementById('passcode-input');
     const submitBtn = document.getElementById('submit-btn');
     const resultBox = document.getElementById('result-box');
@@ -354,12 +375,25 @@ export function renderHomePage(): string {
       resultBox.textContent = message;
     }
 
-    function showSuccess(shortUrl) {
+    function formatExpiresAt(expiresAt) {
+      if (!expiresAt) {
+        return '無期限';
+      }
+      const date = new Date(expiresAt);
+      if (Number.isNaN(date.getTime())) {
+        return expiresAt;
+      }
+      return date.toLocaleString('ja-JP');
+    }
+
+    function showSuccess(shortUrl, expiresAt) {
       resultBox.className = 'message success';
       resultBox.innerHTML = '';
 
       const label = document.createElement('div');
-      label.textContent = '短縮URLを発行しました：';
+      label.textContent = expiresAt
+        ? '短縮URLを発行しました（有効期限: ' + formatExpiresAt(expiresAt) + '）：'
+        : '短縮URLを発行しました：';
       resultBox.appendChild(label);
 
       const row = document.createElement('div');
@@ -403,6 +437,9 @@ export function renderHomePage(): string {
       if (customCode) {
         payload.customCode = customCode;
       }
+      if (ttlSelect.value) {
+        payload.ttlSeconds = Number(ttlSelect.value);
+      }
 
       const passcode = passcodeInput.value;
 
@@ -426,7 +463,7 @@ export function renderHomePage(): string {
         }
 
         sessionStorage.setItem('adminPasscode', passcode);
-        showSuccess(data.shortUrl);
+        showSuccess(data.shortUrl, data.expiresAt);
         loadUrls(true);
       } catch {
         showError('通信エラーが発生しました。');
@@ -529,8 +566,13 @@ export function renderHomePage(): string {
       original.title = item.originalUrl;
       original.textContent = item.originalUrl;
 
+      const meta = document.createElement('div');
+      meta.className = 'url-item-meta';
+      meta.textContent = '有効期限: ' + formatExpiresAt(item.expiresAt);
+
       card.appendChild(top);
       card.appendChild(original);
+      card.appendChild(meta);
       return card;
     }
 

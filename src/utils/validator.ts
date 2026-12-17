@@ -1,18 +1,21 @@
 export const RESERVED_CODES = new Set(['api', 'health', 'favicon.ico']);
 
 const CUSTOM_CODE_REGEX = /^[a-zA-Z0-9-]{3,20}$/;
+const MIN_TTL_SECONDS = 60;
+const MAX_TTL_SECONDS = 31_536_000; // 365 days
 
 export type ValidationResult =
-  | { valid: true; url: string; customCode?: string }
+  | { valid: true; url: string; customCode?: string; ttlSeconds?: number }
   | { valid: false; error: string };
 
 /**
- * リクエストの URL および任意の customCode を検証する。
+ * リクエストの URL、任意の customCode、任意の ttlSeconds を検証する。
  */
 export function validateShortenInput(
   rawUrl: unknown,
   rawCustomCode: unknown,
-  requestOrigin: string
+  requestOrigin: string,
+  rawTtlSeconds?: unknown
 ): ValidationResult {
   if (typeof rawUrl !== 'string' || rawUrl.trim().length === 0) {
     return { valid: false, error: 'url は必須です。' };
@@ -54,8 +57,24 @@ export function validateShortenInput(
     // requestOrigin が不正な場合はスキップ
   }
 
+  let ttlSeconds: number | undefined;
+  if (rawTtlSeconds !== undefined && rawTtlSeconds !== null && rawTtlSeconds !== '') {
+    if (
+      typeof rawTtlSeconds !== 'number' ||
+      !Number.isInteger(rawTtlSeconds) ||
+      rawTtlSeconds < MIN_TTL_SECONDS ||
+      rawTtlSeconds > MAX_TTL_SECONDS
+    ) {
+      return {
+        valid: false,
+        error: `ttlSeconds は ${MIN_TTL_SECONDS}〜${MAX_TTL_SECONDS} の整数（秒）で指定してください。`,
+      };
+    }
+    ttlSeconds = rawTtlSeconds;
+  }
+
   if (rawCustomCode === undefined || rawCustomCode === null || rawCustomCode === '') {
-    return { valid: true, url: parsedUrl.toString() };
+    return { valid: true, url: parsedUrl.toString(), ttlSeconds };
   }
 
   if (typeof rawCustomCode !== 'string') {
@@ -78,5 +97,5 @@ export function validateShortenInput(
     };
   }
 
-  return { valid: true, url: parsedUrl.toString(), customCode: trimmedCode };
+  return { valid: true, url: parsedUrl.toString(), customCode: trimmedCode, ttlSeconds };
 }
