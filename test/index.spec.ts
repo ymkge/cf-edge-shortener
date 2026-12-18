@@ -1,7 +1,9 @@
-import { SELF } from 'cloudflare:test';
+import { env, SELF } from 'cloudflare:test';
 import { describe, expect, it } from 'vitest';
+import type { Bindings } from '../src/types';
 
 const TEST_PASSCODE = 'test-passcode-123';
+const testEnv = env as unknown as Bindings;
 
 function authHeaders(extra: Record<string, string> = {}): Record<string, string> {
   return {
@@ -75,12 +77,16 @@ describe('cf-edge-shortener', () => {
       code: string;
       shortUrl: string;
       originalUrl: string;
+      clicks: number;
+      createdAt: string;
       expiresAt: string | null;
     };
 
     expect(created.code).toMatch(/^[a-zA-Z0-9]{6}$/);
     expect(created.shortUrl).toBe(`http://localhost:8787/${created.code}`);
     expect(created.originalUrl).toBe(targetUrl);
+    expect(created.clicks).toBe(0);
+    expect(Number.isNaN(Date.parse(created.createdAt))).toBe(false);
     expect(created.expiresAt).toBeNull();
 
     const redirectRes = await SELF.fetch(`http://localhost:8787/${created.code}`, {
@@ -310,5 +316,58 @@ describe('cf-edge-shortener', () => {
       });
       expect(res.status).toBe(400);
     }
+  });
+
+  it('リダイレクト時に waitUntil でクリック数が加算され、TTL も維持される', async () => {
+    const createRes = await SELF.fetch('http://localhost:8787/api/shorten', {
+      method: 'POST',
+      headers: authHeaders(),
+      body: JSON.stringify({
+        url: 'https://example.com/click-track',
+        customCode: 'click-test-1',
+        ttlSeconds: 3600,
+      }),
+    });
+    expect(createRes.status).toBe(201);
+
+    const r1 = await SELF.fetch('http://localhost:8787/click-test-1', { redirect: 'manual' });
+    expect(r1.status).toBe(302);
+    expect(r1.headers.get('location')).toBe('https://example.com/click-track');
+
+    const r2 = await SELF.fetch('http://localhost:8787/click-test-1', { redirect: 'manual' });
+    expect(r2.status).toBe(302);
+
+    const listRes = await SELF.fetch('http://localhost:8787/api/urls?limit=100', {
+      headers: { 'X-Admin-Passcode': TEST_PASSCODE },
+    });
+    expect(listRes.status).toBe(200);
+    const listBody = (await listRes.json()) as {
+      items: Array<{ code: string; clicks: number; expiresAt: string | null }>;
+    };
+    const found = listBody.items.find((item) => item.code === 'click-test-1');
+    expect(found).toBeDefined();
+    expect(found?.clicks).toBe(2);
+    expect(typeof found?.expiresAt).toBe('string');
+  });
+
+  it('既存のプレーン URL 文字列データ（後方互換）もリダイレクトとクリック計測できる', async () => {
+    await testEnv.URLS_KV.put('legacy-link', 'https://example.com/legacy-target');
+
+    const redirectRes = await SELF.fetch('http://localhost:8787/legacy-link', {
+      redirect: 'manual',
+    });
+    expect(redirectRes.status).toBe(302);
+    expect(redirectRes.headers.get('location')).toBe('https://example.com/legacy-target');
+
+    const listRes = await SELF.fetch('http://localhost:8787/api/urls?limit=100', {
+      headers: { 'X-Admin-Passcode': TEST_PASSCODE },
+    });
+    expect(listRes.status).toBe(200);
+    const listBody = (await listRes.json()) as {
+      items: Array<{ code: string; originalUrl: string; clicks: number }>;
+    };
+    const found = listBody.items.find((item) => item.code === 'legacy-link');
+    expect(found?.originalUrl).toBe('https://example.com/legacy-target');
+    expect(found?.clicks).toBe(1);
   });
 });

@@ -1,15 +1,26 @@
 import { Hono } from 'hono';
 import type { Bindings } from '../types';
+import { incrementClickCount, parseUrlRecord } from '../utils/storage';
 
 export const redirectRoutes = new Hono<{ Bindings: Bindings }>();
 
 redirectRoutes.get('/:code', async (c) => {
   const code = c.req.param('code');
-  const originalUrl = await c.env.URLS_KV.get(code);
+  const raw = await c.env.URLS_KV.get(code);
 
-  if (originalUrl === null) {
+  if (raw === null) {
     return c.json({ error: '指定された短縮URLは見つかりませんでした。' }, 404);
   }
 
-  return c.redirect(originalUrl, 302);
+  const record = parseUrlRecord(raw);
+  const updatePromise = incrementClickCount(c.env.URLS_KV, code, record);
+
+  try {
+    c.executionCtx.waitUntil(updatePromise);
+  } catch {
+    // executionCtx が存在しない実行環境では待機せずにフォールバック
+    await updatePromise;
+  }
+
+  return c.redirect(record.url, 302);
 });
