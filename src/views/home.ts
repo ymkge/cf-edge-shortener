@@ -340,7 +340,7 @@ export function renderHomePage(): string {
         <h2 id="admin-panel-title" class="panel-title">登録済み URL 一覧（管理パネル）</h2>
         <button id="refresh-list-btn" type="button" class="secondary-btn">一覧を読み込む</button>
       </div>
-      <p class="panel-note">※ Workers KV の特性上、作成・削除直後の再読み込みで反映まで数秒かかる場合があります。</p>
+      <p class="panel-note">※ Workers KV の結果整合性により、作成・削除やクリック数の反映には数秒かかる場合があります。</p>
       <div id="list-status" class="message" role="status" aria-live="polite"></div>
       <div id="url-list" class="url-list"></div>
       <div id="load-more-wrap" class="load-more-wrap" style="display: none;">
@@ -568,7 +568,9 @@ export function renderHomePage(): string {
 
       const meta = document.createElement('div');
       meta.className = 'url-item-meta';
-      meta.textContent = '有効期限: ' + formatExpiresAt(item.expiresAt);
+      const clickCount = typeof item.clicks === 'number' ? item.clicks : 0;
+      meta.textContent =
+        'クリック数: ' + clickCount + ' 回 ｜ 有効期限: ' + formatExpiresAt(item.expiresAt);
 
       card.appendChild(top);
       card.appendChild(original);

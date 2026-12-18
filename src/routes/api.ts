@@ -2,6 +2,7 @@ import { Hono } from 'hono';
 import type { Bindings } from '../types';
 import { requireAdminPasscode } from '../utils/auth';
 import { generateUniqueShortCode } from '../utils/id';
+import { parseUrlRecord, serializeUrlRecord } from '../utils/storage';
 import { validateShortenInput } from '../utils/validator';
 
 export const apiRoutes = new Hono<{ Bindings: Bindings }>();
@@ -45,21 +46,34 @@ apiRoutes.post('/shorten', requireAdminPasscode, async (c) => {
     code = generated;
   }
 
+  const nowMs = Date.now();
+  const createdAt = new Date(nowMs).toISOString();
+  const expiration = validation.ttlSeconds
+    ? Math.floor(nowMs / 1000) + validation.ttlSeconds
+    : undefined;
+
+  const record = {
+    url: validation.url,
+    clicks: 0,
+    createdAt,
+    expiration,
+  };
+
   await c.env.URLS_KV.put(
     code,
-    validation.url,
+    serializeUrlRecord(record),
     validation.ttlSeconds ? { expirationTtl: validation.ttlSeconds } : undefined
   );
 
-  const expiresAt = validation.ttlSeconds
-    ? new Date(Date.now() + validation.ttlSeconds * 1000).toISOString()
-    : null;
+  const expiresAt = expiration ? new Date(expiration * 1000).toISOString() : null;
 
   return c.json(
     {
       code,
       shortUrl: `${requestOrigin}/${code}`,
       originalUrl: validation.url,
+      clicks: 0,
+      createdAt,
       expiresAt,
     },
     201
@@ -76,14 +90,17 @@ apiRoutes.get('/urls', requireAdminPasscode, async (c) => {
 
   const entries = await Promise.all(
     listResult.keys.map(async (key) => {
-      const originalUrl = await c.env.URLS_KV.get(key.name);
-      if (originalUrl === null) {
+      const raw = await c.env.URLS_KV.get(key.name);
+      if (raw === null) {
         return null;
       }
+      const record = parseUrlRecord(raw);
       return {
         code: key.name,
         shortUrl: `${requestOrigin}/${key.name}`,
-        originalUrl,
+        originalUrl: record.url,
+        clicks: record.clicks,
+        createdAt: record.createdAt,
         expiresAt: key.expiration ? new Date(key.expiration * 1000).toISOString() : null,
       };
     })
