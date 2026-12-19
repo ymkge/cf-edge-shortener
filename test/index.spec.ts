@@ -370,4 +370,32 @@ describe('cf-edge-shortener', () => {
     expect(found?.originalUrl).toBe('https://example.com/legacy-target');
     expect(found?.clicks).toBe(1);
   });
+
+  it('GET /api/qr/:code は登録済み短縮URLの QR コード SVG を返し、未登録時は 404 を返す', async () => {
+    const notFoundRes = await SELF.fetch('http://localhost:8787/api/qr/missing-qr-999');
+    expect(notFoundRes.status).toBe(404);
+
+    const createRes = await SELF.fetch('http://localhost:8787/api/shorten', {
+      method: 'POST',
+      headers: authHeaders(),
+      body: JSON.stringify({
+        url: 'https://example.com/qr-target',
+        customCode: 'qr-sample-1',
+      }),
+    });
+    expect(createRes.status).toBe(201);
+
+    const qrRes = await SELF.fetch('http://localhost:8787/api/qr/qr-sample-1');
+    expect(qrRes.status).toBe(200);
+    expect(qrRes.headers.get('content-type')).toContain('image/svg+xml');
+    const svg = await qrRes.text();
+    expect(svg).toContain('<svg');
+    expect(svg).toContain('</svg>');
+
+    const downloadRes = await SELF.fetch('http://localhost:8787/api/qr/qr-sample-1?download=1');
+    expect(downloadRes.status).toBe(200);
+    expect(downloadRes.headers.get('content-disposition')).toBe(
+      'attachment; filename="qr-qr-sample-1.svg"'
+    );
+  });
 });

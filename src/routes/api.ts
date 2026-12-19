@@ -1,4 +1,5 @@
 import { Hono } from 'hono';
+import { renderSVG } from 'uqr';
 import type { Bindings } from '../types';
 import { requireAdminPasscode } from '../utils/auth';
 import { generateUniqueShortCode } from '../utils/id';
@@ -126,4 +127,29 @@ apiRoutes.delete('/urls/:code', requireAdminPasscode, async (c) => {
 
   await c.env.URLS_KV.delete(code);
   return c.json({ deleted: code }, 200);
+});
+
+apiRoutes.get('/qr/:code', async (c) => {
+  const code = c.req.param('code');
+  const existing = await c.env.URLS_KV.get(code);
+
+  if (existing === null) {
+    return c.json({ error: '指定された短縮URLは見つかりませんでした。' }, 404);
+  }
+
+  const requestOrigin = new URL(c.req.url).origin;
+  const shortUrl = `${requestOrigin}/${code}`;
+  const svg = renderSVG(shortUrl, { border: 2 });
+
+  const headers: Record<string, string> = {
+    'Content-Type': 'image/svg+xml; charset=utf-8',
+    'Cache-Control': 'public, max-age=3600',
+  };
+
+  if (c.req.query('download') === '1') {
+    const safeFilename = code.replace(/[^a-zA-Z0-9-]/g, '_');
+    headers['Content-Disposition'] = `attachment; filename="qr-${safeFilename}.svg"`;
+  }
+
+  return c.body(svg, 200, headers);
 });

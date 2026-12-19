@@ -270,6 +270,39 @@ export function renderHomePage(): string {
       margin-top: 12px;
       text-align: center;
     }
+    .qr-preview {
+      margin-top: 10px;
+      padding: 12px;
+      background: #fff;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      flex-wrap: wrap;
+    }
+    .qr-preview img {
+      width: 120px;
+      height: 120px;
+      display: block;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      background: #fff;
+    }
+    .qr-download-link {
+      display: inline-block;
+      padding: 7px 12px;
+      font-size: 0.82rem;
+      font-weight: 600;
+      color: var(--text);
+      background: #f8fafc;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      text-decoration: none;
+    }
+    .qr-download-link:hover {
+      background: #f1f5f9;
+    }
   </style>
 </head>
 <body>
@@ -386,7 +419,27 @@ export function renderHomePage(): string {
       return date.toLocaleString('ja-JP');
     }
 
-    function showSuccess(shortUrl, expiresAt) {
+    function createQrPreviewElement(code) {
+      const wrap = document.createElement('div');
+      wrap.className = 'qr-preview';
+
+      const qrUrl = '/api/qr/' + encodeURIComponent(code);
+      const img = document.createElement('img');
+      img.src = qrUrl;
+      img.alt = '/' + code + ' の QR コード';
+
+      const downloadLink = document.createElement('a');
+      downloadLink.className = 'qr-download-link';
+      downloadLink.href = qrUrl + '?download=1';
+      downloadLink.download = 'qr-' + code + '.svg';
+      downloadLink.textContent = 'SVG ダウンロード';
+
+      wrap.appendChild(img);
+      wrap.appendChild(downloadLink);
+      return wrap;
+    }
+
+    function showSuccess(shortUrl, expiresAt, code) {
       resultBox.className = 'message success';
       resultBox.innerHTML = '';
 
@@ -422,8 +475,27 @@ export function renderHomePage(): string {
         }
       });
 
+      const qrBtn = document.createElement('button');
+      qrBtn.type = 'button';
+      qrBtn.className = 'copy-btn';
+      qrBtn.textContent = 'QRコード';
+
+      let qrWrap = null;
+      qrBtn.addEventListener('click', () => {
+        if (qrWrap) {
+          qrWrap.remove();
+          qrWrap = null;
+          qrBtn.textContent = 'QRコード';
+          return;
+        }
+        qrWrap = createQrPreviewElement(code);
+        resultBox.appendChild(qrWrap);
+        qrBtn.textContent = 'QRを閉じる';
+      });
+
       row.appendChild(link);
       row.appendChild(copyBtn);
+      row.appendChild(qrBtn);
       resultBox.appendChild(row);
     }
 
@@ -463,7 +535,7 @@ export function renderHomePage(): string {
         }
 
         sessionStorage.setItem('adminPasscode', passcode);
-        showSuccess(data.shortUrl, data.expiresAt);
+        showSuccess(data.shortUrl, data.expiresAt, data.code);
         loadUrls(true);
       } catch {
         showError('通信エラーが発生しました。');
@@ -525,6 +597,26 @@ export function renderHomePage(): string {
         }
       });
 
+      const qrBtn = document.createElement('button');
+      qrBtn.type = 'button';
+      qrBtn.className = 'copy-btn';
+      qrBtn.style.padding = '6px 10px';
+      qrBtn.style.fontSize = '0.8rem';
+      qrBtn.textContent = 'QRコード';
+
+      let qrWrap = null;
+      qrBtn.addEventListener('click', () => {
+        if (qrWrap) {
+          qrWrap.remove();
+          qrWrap = null;
+          qrBtn.textContent = 'QRコード';
+          return;
+        }
+        qrWrap = createQrPreviewElement(item.code);
+        card.appendChild(qrWrap);
+        qrBtn.textContent = 'QRを閉じる';
+      });
+
       const deleteBtn = document.createElement('button');
       deleteBtn.type = 'button';
       deleteBtn.className = 'danger-btn';
@@ -557,6 +649,7 @@ export function renderHomePage(): string {
       });
 
       actions.appendChild(copyBtn);
+      actions.appendChild(qrBtn);
       actions.appendChild(deleteBtn);
       top.appendChild(codeLink);
       top.appendChild(actions);
