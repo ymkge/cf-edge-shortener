@@ -24,6 +24,7 @@ describe('cf-edge-shortener', () => {
     expect(html).toContain('auth-form');
     expect(html).toContain('app-section');
     expect(html).toContain('logout-btn');
+    expect(html).toContain('ログアウト');
     expect(html).toContain('shorten-form');
     expect(html).toContain('passcode-input');
     expect(html).toContain('ttl-select');
