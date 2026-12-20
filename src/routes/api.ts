@@ -12,6 +12,10 @@ apiRoutes.get('/health', (c) => {
   return c.json({ status: 'ok' }, 200);
 });
 
+apiRoutes.get('/auth/verify', requireAdminPasscode, (c) => {
+  return c.json({ authenticated: true }, 200);
+});
+
 apiRoutes.post('/shorten', requireAdminPasscode, async (c) => {
   let body: Record<string, unknown>;
   try {

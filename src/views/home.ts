@@ -303,6 +303,28 @@ export function renderHomePage(): string {
     .qr-download-link:hover {
       background: #f1f5f9;
     }
+    .auth-card {
+      padding: 20px;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      background: #f8fafc;
+    }
+    .auth-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 10px 14px;
+      margin-bottom: 20px;
+      background: var(--success-bg);
+      border: 1px solid var(--success-border);
+      border-radius: 10px;
+      font-size: 0.85rem;
+    }
+    .auth-badge {
+      font-weight: 600;
+      color: #166534;
+    }
   </style>
 </head>
 <body>
@@ -310,84 +332,105 @@ export function renderHomePage(): string {
     <h1>Edge Shortener</h1>
     <p class="subtitle">Cloudflare Workers + Workers KV で動作する高速 URL 短縮サービス</p>
 
-    <form id="shorten-form">
-      <div class="field">
-        <label for="url-input">短縮したい URL</label>
-        <input
-          id="url-input"
-          name="url"
-          type="url"
-          placeholder="https://example.com/very/long/path"
-          required
-        />
-      </div>
-
-      <div class="field">
-        <label for="custom-code-input">カスタムコード（任意）</label>
-        <input
-          id="custom-code-input"
-          name="customCode"
-          type="text"
-          placeholder="my-link"
-          minlength="3"
-          maxlength="20"
-          pattern="[a-zA-Z0-9-]{3,20}"
-        />
-        <div class="hint">英数字とハイフンのみ（3〜20文字）。未指定時はランダム6文字を自動生成します。</div>
-      </div>
-
-      <div class="field">
-        <label for="ttl-select">有効期限（任意）</label>
-        <select id="ttl-select" name="ttlSeconds">
-          <option value="">無期限</option>
-          <option value="3600">1時間</option>
-          <option value="86400">24時間</option>
-          <option value="604800">7日間</option>
-          <option value="2592000">30日間</option>
-        </select>
-        <div class="hint">期限を設定すると、経過後に自動で無効化・削除されます。</div>
-      </div>
-
-      <div class="field">
-        <label for="passcode-input">管理者パスコード</label>
-        <input
-          id="passcode-input"
-          name="passcode"
-          type="password"
-          placeholder="パスコードを入力"
-          autocomplete="current-password"
-          required
-        />
-        <div class="hint">自分専用の作成保護用パスコードです（タブを閉じるまで保持されます）。</div>
-      </div>
-
-      <button id="submit-btn" type="submit">短縮する</button>
-    </form>
-
-    <div id="result-box" class="message" role="status" aria-live="polite"></div>
-
-    <hr class="divider" />
-
-    <section aria-labelledby="admin-panel-title">
-      <div class="panel-header">
-        <h2 id="admin-panel-title" class="panel-title">登録済み URL 一覧（管理パネル）</h2>
-        <button id="refresh-list-btn" type="button" class="secondary-btn">一覧を読み込む</button>
-      </div>
-      <p class="panel-note">※ Workers KV の結果整合性により、作成・削除やクリック数の反映には数秒かかる場合があります。</p>
-      <div id="list-status" class="message" role="status" aria-live="polite"></div>
-      <div id="url-list" class="url-list"></div>
-      <div id="load-more-wrap" class="load-more-wrap" style="display: none;">
-        <button id="load-more-btn" type="button" class="secondary-btn">さらに読み込む</button>
-      </div>
+    <section id="auth-section" class="auth-card" aria-labelledby="auth-title">
+      <h2 id="auth-title" class="panel-title" style="margin-bottom: 10px;">管理者認証</h2>
+      <form id="auth-form">
+        <div class="field">
+          <label for="passcode-input">管理者パスコード</label>
+          <input
+            id="passcode-input"
+            name="passcode"
+            type="password"
+            placeholder="パスコードを入力"
+            autocomplete="current-password"
+            required
+          />
+          <div class="hint">認証後、URL短縮と登録済みURL管理が利用できます（タブを閉じるまで保持されます）。</div>
+        </div>
+        <button id="auth-btn" type="submit">認証して利用開始</button>
+      </form>
+      <div id="auth-error" class="message" role="status" aria-live="polite"></div>
     </section>
+
+    <div id="app-section" style="display: none;">
+      <div class="auth-bar">
+        <span class="auth-badge">管理者認証済み</span>
+        <button id="logout-btn" type="button" class="secondary-btn">ロックする</button>
+      </div>
+
+      <form id="shorten-form">
+        <div class="field">
+          <label for="url-input">短縮したい URL</label>
+          <input
+            id="url-input"
+            name="url"
+            type="url"
+            placeholder="https://example.com/very/long/path"
+            required
+          />
+        </div>
+
+        <div class="field">
+          <label for="custom-code-input">カスタムコード（任意）</label>
+          <input
+            id="custom-code-input"
+            name="customCode"
+            type="text"
+            placeholder="my-link"
+            minlength="3"
+            maxlength="20"
+            pattern="[a-zA-Z0-9-]{3,20}"
+          />
+          <div class="hint">英数字とハイフンのみ（3〜20文字）。未指定時はランダム6文字を自動生成します。</div>
+        </div>
+
+        <div class="field">
+          <label for="ttl-select">有効期限（任意）</label>
+          <select id="ttl-select" name="ttlSeconds">
+            <option value="">無期限</option>
+            <option value="3600">1時間</option>
+            <option value="86400">24時間</option>
+            <option value="604800">7日間</option>
+            <option value="2592000">30日間</option>
+          </select>
+          <div class="hint">期限を設定すると、経過後に自動で無効化・削除されます。</div>
+        </div>
+
+        <button id="submit-btn" type="submit">短縮する</button>
+      </form>
+
+      <div id="result-box" class="message" role="status" aria-live="polite"></div>
+
+      <hr class="divider" />
+
+      <section aria-labelledby="admin-panel-title">
+        <div class="panel-header">
+          <h2 id="admin-panel-title" class="panel-title">登録済み URL 一覧（管理パネル）</h2>
+          <button id="refresh-list-btn" type="button" class="secondary-btn">一覧を読み込む</button>
+        </div>
+        <p class="panel-note">※ Workers KV の結果整合性により、作成・削除やクリック数の反映には数秒かかる場合があります。</p>
+        <div id="list-status" class="message" role="status" aria-live="polite"></div>
+        <div id="url-list" class="url-list"></div>
+        <div id="load-more-wrap" class="load-more-wrap" style="display: none;">
+          <button id="load-more-btn" type="button" class="secondary-btn">さらに読み込む</button>
+        </div>
+      </section>
+    </div>
   </main>
 
   <script>
+    const authSection = document.getElementById('auth-section');
+    const authForm = document.getElementById('auth-form');
+    const authBtn = document.getElementById('auth-btn');
+    const authError = document.getElementById('auth-error');
+    const passcodeInput = document.getElementById('passcode-input');
+    const appSection = document.getElementById('app-section');
+    const logoutBtn = document.getElementById('logout-btn');
+
     const form = document.getElementById('shorten-form');
     const urlInput = document.getElementById('url-input');
     const customCodeInput = document.getElementById('custom-code-input');
     const ttlSelect = document.getElementById('ttl-select');
-    const passcodeInput = document.getElementById('passcode-input');
     const submitBtn = document.getElementById('submit-btn');
     const resultBox = document.getElementById('result-box');
     const refreshListBtn = document.getElementById('refresh-list-btn');
@@ -397,11 +440,81 @@ export function renderHomePage(): string {
     const loadMoreBtn = document.getElementById('load-more-btn');
 
     let nextCursor = null;
+    let currentPasscode = sessionStorage.getItem('adminPasscode') || '';
 
-    const savedPasscode = sessionStorage.getItem('adminPasscode');
-    if (savedPasscode) {
-      passcodeInput.value = savedPasscode;
+    function showAuthError(message) {
+      authError.className = 'message error';
+      authError.textContent = message;
     }
+
+    function clearAuthError() {
+      authError.className = 'message';
+      authError.textContent = '';
+    }
+
+    function unlockApp(passcode) {
+      currentPasscode = passcode;
+      sessionStorage.setItem('adminPasscode', passcode);
+      passcodeInput.value = '';
+      clearAuthError();
+      authSection.style.display = 'none';
+      appSection.style.display = 'block';
+      loadUrls(true);
+    }
+
+    function lockApp(message) {
+      currentPasscode = '';
+      sessionStorage.removeItem('adminPasscode');
+      appSection.style.display = 'none';
+      authSection.style.display = 'block';
+      resultBox.className = 'message';
+      resultBox.textContent = '';
+      urlListEl.innerHTML = '';
+      loadMoreWrap.style.display = 'none';
+      if (message) {
+        showAuthError(message);
+      } else {
+        clearAuthError();
+      }
+    }
+
+    async function verifyPasscode(passcode) {
+      const res = await fetch('/api/auth/verify', {
+        headers: { 'X-Admin-Passcode': passcode },
+      });
+      if (res.ok) {
+        return { ok: true };
+      }
+      const data = await res.json().catch(() => ({}));
+      return { ok: false, error: data.error || '認証に失敗しました。' };
+    }
+
+    authForm.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      const passcode = passcodeInput.value;
+      if (!passcode) {
+        showAuthError('パスコードを入力してください。');
+        return;
+      }
+
+      authBtn.disabled = true;
+      clearAuthError();
+
+      try {
+        const result = await verifyPasscode(passcode);
+        if (!result.ok) {
+          showAuthError(result.error);
+          return;
+        }
+        unlockApp(passcode);
+      } catch {
+        showAuthError('通信エラーが発生しました。');
+      } finally {
+        authBtn.disabled = false;
+      }
+    });
+
+    logoutBtn.addEventListener('click', () => lockApp());
 
     function showError(message) {
       resultBox.className = 'message error';
@@ -513,14 +626,12 @@ export function renderHomePage(): string {
         payload.ttlSeconds = Number(ttlSelect.value);
       }
 
-      const passcode = passcodeInput.value;
-
       try {
         const res = await fetch('/api/shorten', {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
-            'X-Admin-Passcode': passcode,
+            'X-Admin-Passcode': currentPasscode,
           },
           body: JSON.stringify(payload),
         });
@@ -528,13 +639,13 @@ export function renderHomePage(): string {
 
         if (!res.ok) {
           if (res.status === 401) {
-            sessionStorage.removeItem('adminPasscode');
+            lockApp(data.error || '認証が無効です。再度パスコードを入力してください。');
+            return;
           }
           showError(data.error || '短縮URLの発行に失敗しました。');
           return;
         }
 
-        sessionStorage.setItem('adminPasscode', passcode);
         showSuccess(data.shortUrl, data.expiresAt, data.code);
         loadUrls(true);
       } catch {
@@ -630,10 +741,14 @@ export function renderHomePage(): string {
         try {
           const res = await fetch('/api/urls/' + encodeURIComponent(item.code), {
             method: 'DELETE',
-            headers: { 'X-Admin-Passcode': passcodeInput.value },
+            headers: { 'X-Admin-Passcode': currentPasscode },
           });
           const data = await res.json();
           if (!res.ok) {
+            if (res.status === 401) {
+              lockApp(data.error || '認証が無効です。再度パスコードを入力してください。');
+              return;
+            }
             showListError(data.error || '削除に失敗しました。');
             deleteBtn.disabled = false;
             return;
@@ -672,9 +787,8 @@ export function renderHomePage(): string {
     }
 
     async function loadUrls(reset) {
-      const passcode = passcodeInput.value;
-      if (!passcode) {
-        showListError('一覧を表示するには上の「管理者パスコード」を入力してください。');
+      if (!currentPasscode) {
+        lockApp('管理者パスコードを入力してください。');
         return;
       }
 
@@ -693,19 +807,18 @@ export function renderHomePage(): string {
 
       try {
         const res = await fetch('/api/urls?' + params.toString(), {
-          headers: { 'X-Admin-Passcode': passcode },
+          headers: { 'X-Admin-Passcode': currentPasscode },
         });
         const data = await res.json();
 
         if (!res.ok) {
           if (res.status === 401) {
-            sessionStorage.removeItem('adminPasscode');
+            lockApp(data.error || '認証が無効です。再度パスコードを入力してください。');
+            return;
           }
           showListError(data.error || '一覧の取得に失敗しました。');
           return;
         }
-
-        sessionStorage.setItem('adminPasscode', passcode);
 
         if (reset) {
           urlListEl.innerHTML = '';
@@ -732,8 +845,16 @@ export function renderHomePage(): string {
     refreshListBtn.addEventListener('click', () => loadUrls(true));
     loadMoreBtn.addEventListener('click', () => loadUrls(false));
 
-    if (savedPasscode) {
-      loadUrls(true);
+    if (currentPasscode) {
+      verifyPasscode(currentPasscode)
+        .then((result) => {
+          if (result.ok) {
+            unlockApp(currentPasscode);
+          } else {
+            lockApp();
+          }
+        })
+        .catch(() => lockApp());
     }
   </script>
 </body>
