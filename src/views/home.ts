@@ -354,8 +354,15 @@ export function renderHomePage(): string {
 
     <div id="app-section" style="display: none;">
       <div class="auth-bar">
-        <span class="auth-badge">管理者認証済み</span>
-        <button id="logout-btn" type="button" class="secondary-btn">ロックする</button>
+        <span class="auth-badge">管理者認証済み（タブを閉じるまで保持）</span>
+        <button
+          id="logout-btn"
+          type="button"
+          class="secondary-btn"
+          title="認証を解除してパスコード入力画面に戻ります"
+        >
+          ログアウト
+        </button>
       </div>
 
       <form id="shorten-form">
