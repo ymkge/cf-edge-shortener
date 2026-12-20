@@ -20,6 +20,10 @@ describe('cf-edge-shortener', () => {
     expect(res.headers.get('content-type')).toContain('text/html');
     const html = await res.text();
     expect(html).toContain('Edge Shortener');
+    expect(html).toContain('auth-section');
+    expect(html).toContain('auth-form');
+    expect(html).toContain('app-section');
+    expect(html).toContain('logout-btn');
     expect(html).toContain('shorten-form');
     expect(html).toContain('passcode-input');
     expect(html).toContain('ttl-select');
@@ -31,6 +35,22 @@ describe('cf-edge-shortener', () => {
     const res = await SELF.fetch('http://localhost:8787/api/health');
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ status: 'ok' });
+  });
+
+  it('GET /api/auth/verify はパスコード検証を行い 401 または 200 を返す', async () => {
+    const noAuthRes = await SELF.fetch('http://localhost:8787/api/auth/verify');
+    expect(noAuthRes.status).toBe(401);
+
+    const wrongRes = await SELF.fetch('http://localhost:8787/api/auth/verify', {
+      headers: { 'X-Admin-Passcode': 'wrong-passcode' },
+    });
+    expect(wrongRes.status).toBe(401);
+
+    const okRes = await SELF.fetch('http://localhost:8787/api/auth/verify', {
+      headers: { 'X-Admin-Passcode': TEST_PASSCODE },
+    });
+    expect(okRes.status).toBe(200);
+    expect(await okRes.json()).toEqual({ authenticated: true });
   });
 
   it('POST /api/shorten はパスコード未指定または不正時に 401 Unauthorized を返す', async () => {
