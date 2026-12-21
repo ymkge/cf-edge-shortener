@@ -121,6 +121,77 @@ apiRoutes.get('/urls', requireAdminPasscode, async (c) => {
   );
 });
 
+apiRoutes.put('/urls/:code', requireAdminPasscode, async (c) => {
+  let body: Record<string, unknown>;
+  try {
+    body = await c.req.json();
+  } catch {
+    return c.json({ error: 'リクエストボディは有効なJSON形式で指定してください。' }, 400);
+  }
+
+  const requestOrigin = new URL(c.req.url).origin;
+  const validation = validateShortenInput(
+    body?.url,
+    undefined,
+    requestOrigin,
+    body?.ttlSeconds
+  );
+
+  if (!validation.valid) {
+    return c.json({ error: validation.error }, 400);
+  }
+
+  const code = c.req.param('code');
+  const existingRaw = await c.env.URLS_KV.get(code);
+
+  if (existingRaw === null) {
+    return c.json({ error: '指定された短縮URLは見つかりませんでした。' }, 404);
+  }
+
+  const existingRecord = parseUrlRecord(existingRaw);
+  const nowSeconds = Math.floor(Date.now() / 1000);
+
+  let nextExpiration: number | undefined;
+  let putOptions: KVNamespacePutOptions | undefined;
+
+  if (validation.ttlSeconds !== undefined) {
+    nextExpiration = nowSeconds + validation.ttlSeconds;
+    putOptions = { expirationTtl: validation.ttlSeconds };
+  } else if (body?.ttlSeconds === null || body?.ttlSeconds === '') {
+    nextExpiration = undefined;
+    putOptions = undefined;
+  } else if (
+    typeof existingRecord.expiration === 'number' &&
+    existingRecord.expiration > nowSeconds + 60
+  ) {
+    nextExpiration = existingRecord.expiration;
+    putOptions = { expiration: existingRecord.expiration };
+  }
+
+  const updatedRecord = {
+    url: validation.url,
+    clicks: existingRecord.clicks,
+    createdAt: existingRecord.createdAt,
+    expiration: nextExpiration,
+  };
+
+  await c.env.URLS_KV.put(code, serializeUrlRecord(updatedRecord), putOptions);
+
+  const expiresAt = nextExpiration ? new Date(nextExpiration * 1000).toISOString() : null;
+
+  return c.json(
+    {
+      code,
+      shortUrl: `${requestOrigin}/${code}`,
+      originalUrl: updatedRecord.url,
+      clicks: updatedRecord.clicks,
+      createdAt: updatedRecord.createdAt,
+      expiresAt,
+    },
+    200
+  );
+});
+
 apiRoutes.delete('/urls/:code', requireAdminPasscode, async (c) => {
   const code = c.req.param('code');
   const existing = await c.env.URLS_KV.get(code);
