@@ -419,4 +419,90 @@ describe('cf-edge-shortener', () => {
       'attachment; filename="qr-qr-sample-1.svg"'
     );
   });
+
+  it('PUT /api/urls/:code は認証・存在・バリデーションを検証し、クリック数を維持して URL と TTL を更新する', async () => {
+    const noAuthRes = await SELF.fetch('http://localhost:8787/api/urls/edit-target', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ url: 'https://example.com/updated' }),
+    });
+    expect(noAuthRes.status).toBe(401);
+
+    const notFoundRes = await SELF.fetch('http://localhost:8787/api/urls/nonexistent-edit-999', {
+      method: 'PUT',
+      headers: authHeaders(),
+      body: JSON.stringify({ url: 'https://example.com/updated' }),
+    });
+    expect(notFoundRes.status).toBe(404);
+
+    // 1. TTL 付きで新規登録
+    const createRes = await SELF.fetch('http://localhost:8787/api/shorten', {
+      method: 'POST',
+      headers: authHeaders(),
+      body: JSON.stringify({
+        url: 'https://example.com/before-edit',
+        customCode: 'edit-target',
+        ttlSeconds: 3600,
+      }),
+    });
+    expect(createRes.status).toBe(201);
+
+    // 2. 一度リダイレクトしてクリック数を 1 にする
+    const clickRes = await SELF.fetch('http://localhost:8787/edit-target', { redirect: 'manual' });
+    expect(clickRes.status).toBe(302);
+
+    // 3. 不正 URL / 不正 TTL は 400
+    const badUrlRes = await SELF.fetch('http://localhost:8787/api/urls/edit-target', {
+      method: 'PUT',
+      headers: authHeaders(),
+      body: JSON.stringify({ url: 'javascript:alert(1)' }),
+    });
+    expect(badUrlRes.status).toBe(400);
+
+    const badTtlRes = await SELF.fetch('http://localhost:8787/api/urls/edit-target', {
+      method: 'PUT',
+      headers: authHeaders(),
+      body: JSON.stringify({ url: 'https://example.com/after-edit', ttlSeconds: 59 }),
+    });
+    expect(badTtlRes.status).toBe(400);
+
+    // 4. ttlSeconds 未指定で URL のみ更新 → clicks=1 と expiresAt が維持される
+    const updateUrlRes = await SELF.fetch('http://localhost:8787/api/urls/edit-target', {
+      method: 'PUT',
+      headers: authHeaders(),
+      body: JSON.stringify({ url: 'https://example.com/after-edit' }),
+    });
+    expect(updateUrlRes.status).toBe(200);
+    const updated1 = (await updateUrlRes.json()) as {
+      originalUrl: string;
+      clicks: number;
+      expiresAt: string | null;
+    };
+    expect(updated1.originalUrl).toBe('https://example.com/after-edit');
+    expect(updated1.clicks).toBe(1);
+    expect(typeof updated1.expiresAt).toBe('string');
+
+    // リダイレクト先が更新されていることを確認
+    const redirectRes = await SELF.fetch('http://localhost:8787/edit-target', {
+      redirect: 'manual',
+    });
+    expect(redirectRes.status).toBe(302);
+    expect(redirectRes.headers.get('location')).toBe('https://example.com/after-edit');
+
+    // 5. ttlSeconds: null で無期限に更新（クリック数は 2 に増えている）
+    const clearTtlRes = await SELF.fetch('http://localhost:8787/api/urls/edit-target', {
+      method: 'PUT',
+      headers: authHeaders(),
+      body: JSON.stringify({ url: 'https://example.com/after-edit-2', ttlSeconds: null }),
+    });
+    expect(clearTtlRes.status).toBe(200);
+    const updated2 = (await clearTtlRes.json()) as {
+      originalUrl: string;
+      clicks: number;
+      expiresAt: string | null;
+    };
+    expect(updated2.originalUrl).toBe('https://example.com/after-edit-2');
+    expect(updated2.clicks).toBe(2);
+    expect(updated2.expiresAt).toBeNull();
+  });
 });

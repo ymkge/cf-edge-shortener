@@ -325,6 +325,47 @@ export function renderHomePage(): string {
       font-weight: 600;
       color: #166534;
     }
+    .edit-form {
+      margin-top: 8px;
+      padding: 12px;
+      background: #fff;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .edit-form label {
+      font-size: 0.78rem;
+      margin-bottom: 4px;
+    }
+    .edit-form input,
+    .edit-form select {
+      padding: 8px 10px;
+      font-size: 0.86rem;
+    }
+    .edit-actions {
+      display: flex;
+      gap: 8px;
+      justify-content: flex-end;
+    }
+    .save-btn {
+      padding: 7px 14px;
+      font-size: 0.82rem;
+      font-weight: 600;
+      color: #fff;
+      background: var(--primary);
+      border: none;
+      border-radius: 6px;
+      cursor: pointer;
+    }
+    .save-btn:hover {
+      background: var(--primary-hover);
+    }
+    .save-btn:disabled {
+      opacity: 0.6;
+      cursor: not-allowed;
+    }
   </style>
 </head>
 <body>
@@ -735,6 +776,15 @@ export function renderHomePage(): string {
         qrBtn.textContent = 'QRを閉じる';
       });
 
+      const editBtn = document.createElement('button');
+      editBtn.type = 'button';
+      editBtn.className = 'copy-btn';
+      editBtn.style.padding = '6px 10px';
+      editBtn.style.fontSize = '0.8rem';
+      editBtn.textContent = '編集';
+
+      let editForm = null;
+
       const deleteBtn = document.createElement('button');
       deleteBtn.type = 'button';
       deleteBtn.className = 'danger-btn';
@@ -772,6 +822,7 @@ export function renderHomePage(): string {
 
       actions.appendChild(copyBtn);
       actions.appendChild(qrBtn);
+      actions.appendChild(editBtn);
       actions.appendChild(deleteBtn);
       top.appendChild(codeLink);
       top.appendChild(actions);
@@ -783,9 +834,139 @@ export function renderHomePage(): string {
 
       const meta = document.createElement('div');
       meta.className = 'url-item-meta';
-      const clickCount = typeof item.clicks === 'number' ? item.clicks : 0;
-      meta.textContent =
-        'クリック数: ' + clickCount + ' 回 ｜ 有効期限: ' + formatExpiresAt(item.expiresAt);
+      const updateMetaText = () => {
+        const clickCount = typeof item.clicks === 'number' ? item.clicks : 0;
+        meta.textContent =
+          'クリック数: ' + clickCount + ' 回 ｜ 有効期限: ' + formatExpiresAt(item.expiresAt);
+      };
+      updateMetaText();
+
+      editBtn.addEventListener('click', () => {
+        if (editForm) {
+          editForm.remove();
+          editForm = null;
+          editBtn.textContent = '編集';
+          return;
+        }
+
+        editForm = document.createElement('form');
+        editForm.className = 'edit-form';
+
+        const urlWrap = document.createElement('div');
+        const urlLabel = document.createElement('label');
+        urlLabel.textContent = 'リダイレクト先 URL';
+        const urlField = document.createElement('input');
+        urlField.type = 'url';
+        urlField.required = true;
+        urlField.value = item.originalUrl;
+        urlWrap.appendChild(urlLabel);
+        urlWrap.appendChild(urlField);
+
+        const ttlWrap = document.createElement('div');
+        const ttlLabel = document.createElement('label');
+        ttlLabel.textContent = '有効期限';
+        const ttlField = document.createElement('select');
+        const ttlOptions = [
+          { value: 'keep', label: '変更しない（現在の期限を維持）' },
+          { value: 'none', label: '無期限にする' },
+          { value: '3600', label: '今から 1時間' },
+          { value: '86400', label: '今から 24時間' },
+          { value: '604800', label: '今から 7日間' },
+          { value: '2592000', label: '今から 30日間' },
+        ];
+        for (const opt of ttlOptions) {
+          const optionEl = document.createElement('option');
+          optionEl.value = opt.value;
+          optionEl.textContent = opt.label;
+          ttlField.appendChild(optionEl);
+        }
+        ttlWrap.appendChild(ttlLabel);
+        ttlWrap.appendChild(ttlField);
+
+        const editError = document.createElement('div');
+        editError.className = 'message';
+
+        const editActions = document.createElement('div');
+        editActions.className = 'edit-actions';
+
+        const cancelBtn = document.createElement('button');
+        cancelBtn.type = 'button';
+        cancelBtn.className = 'secondary-btn';
+        cancelBtn.textContent = 'キャンセル';
+        cancelBtn.addEventListener('click', () => {
+          editForm.remove();
+          editForm = null;
+          editBtn.textContent = '編集';
+        });
+
+        const saveBtn = document.createElement('button');
+        saveBtn.type = 'submit';
+        saveBtn.className = 'save-btn';
+        saveBtn.textContent = '保存';
+
+        editActions.appendChild(cancelBtn);
+        editActions.appendChild(saveBtn);
+
+        editForm.appendChild(urlWrap);
+        editForm.appendChild(ttlWrap);
+        editForm.appendChild(editError);
+        editForm.appendChild(editActions);
+
+        editForm.addEventListener('submit', async (event) => {
+          event.preventDefault();
+          saveBtn.disabled = true;
+          editError.className = 'message';
+          editError.textContent = '';
+
+          const payload = { url: urlField.value.trim() };
+          if (ttlField.value === 'none') {
+            payload.ttlSeconds = null;
+          } else if (ttlField.value !== 'keep') {
+            payload.ttlSeconds = Number(ttlField.value);
+          }
+
+          try {
+            const res = await fetch('/api/urls/' + encodeURIComponent(item.code), {
+              method: 'PUT',
+              headers: {
+                'Content-Type': 'application/json',
+                'X-Admin-Passcode': currentPasscode,
+              },
+              body: JSON.stringify(payload),
+            });
+            const data = await res.json();
+
+            if (!res.ok) {
+              if (res.status === 401) {
+                lockApp(data.error || '認証が無効です。再度パスコードを入力してください。');
+                return;
+              }
+              editError.className = 'message error';
+              editError.textContent = data.error || '更新に失敗しました。';
+              saveBtn.disabled = false;
+              return;
+            }
+
+            item.originalUrl = data.originalUrl;
+            item.expiresAt = data.expiresAt;
+            item.clicks = data.clicks;
+            original.title = data.originalUrl;
+            original.textContent = data.originalUrl;
+            updateMetaText();
+
+            editForm.remove();
+            editForm = null;
+            editBtn.textContent = '編集';
+          } catch {
+            editError.className = 'message error';
+            editError.textContent = '更新中に通信エラーが発生しました。';
+            saveBtn.disabled = false;
+          }
+        });
+
+        card.appendChild(editForm);
+        editBtn.textContent = '編集を閉じる';
+      });
 
       card.appendChild(top);
       card.appendChild(original);
