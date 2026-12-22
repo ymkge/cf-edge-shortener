@@ -74,6 +74,19 @@ npx tsc --noEmit
    npx wrangler deploy
    ```
 
+## GitHub Actions による自動テスト・自動デプロイ（CI/CD）
+
+[.github/workflows/ci-cd.yml](./.github/workflows/ci-cd.yml) により、以下が自動実行されます：
+
+- **PR 作成・更新時（`main` 向け）**: `npx tsc --noEmit`（型チェック）および `npm test`（統合テスト）を実行
+- **`main` ブランチへのマージ（プッシュ）時**: テスト通過後に `npx wrangler deploy` で本番へ自動デプロイ
+
+### 初回のみ必要な設定（`CLOUDFLARE_API_TOKEN` の登録）
+1. [Cloudflare ダッシュボード](https://dash.cloudflare.com/profile/api-tokens) で **「Create Token」** → **「Edit Cloudflare Workers」** テンプレートを使って API トークンを作成する。
+   - Account Resources / Zone Resources 等の対象アカウントを選択してトークンを発行してください。
+2. GitHub リポジトリの **Settings** → **Secrets and variables** → **Actions** → **New repository secret** を開く。
+3. Name に `CLOUDFLARE_API_TOKEN`、Secret に発行したトークンを入力して保存する。
+
 ## 補足
 
 - 設計の詳細は [DESIGN_PLAN.md](./DESIGN_PLAN.md) を参照してください。
