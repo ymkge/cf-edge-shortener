@@ -366,6 +366,28 @@ export function renderHomePage(): string {
       opacity: 0.6;
       cursor: not-allowed;
     }
+    .panel-controls {
+      display: flex;
+      gap: 8px;
+      margin-bottom: 12px;
+      flex-wrap: wrap;
+    }
+    .panel-controls input[type="search"] {
+      flex: 1 1 220px;
+      padding: 9px 12px;
+      font-size: 0.88rem;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      outline: none;
+    }
+    .panel-controls input[type="search"]:focus {
+      border-color: var(--primary);
+    }
+    .panel-controls select {
+      flex: 0 1 200px;
+      padding: 9px 12px;
+      font-size: 0.88rem;
+    }
   </style>
 </head>
 <body>
@@ -456,6 +478,21 @@ export function renderHomePage(): string {
           <h2 id="admin-panel-title" class="panel-title">登録済み URL 一覧（管理パネル）</h2>
           <button id="refresh-list-btn" type="button" class="secondary-btn">一覧を読み込む</button>
         </div>
+        <div class="panel-controls">
+          <input
+            id="search-input"
+            type="search"
+            placeholder="コードや URL で検索..."
+            aria-label="コードや URL で検索"
+          />
+          <select id="sort-select" aria-label="並び替え">
+            <option value="default">デフォルト（コード順）</option>
+            <option value="clicks_desc">クリック数が多い順</option>
+            <option value="clicks_asc">クリック数が少ない順</option>
+            <option value="created_desc">作成日が新しい順</option>
+            <option value="created_asc">作成日が古い順</option>
+          </select>
+        </div>
         <p class="panel-note">※ Workers KV の結果整合性により、作成・削除やクリック数の反映には数秒かかる場合があります。</p>
         <div id="list-status" class="message" role="status" aria-live="polite"></div>
         <div id="url-list" class="url-list"></div>
@@ -482,6 +519,8 @@ export function renderHomePage(): string {
     const submitBtn = document.getElementById('submit-btn');
     const resultBox = document.getElementById('result-box');
     const refreshListBtn = document.getElementById('refresh-list-btn');
+    const searchInput = document.getElementById('search-input');
+    const sortSelect = document.getElementById('sort-select');
     const listStatus = document.getElementById('list-status');
     const urlListEl = document.getElementById('url-list');
     const loadMoreWrap = document.getElementById('load-more-wrap');
@@ -989,6 +1028,14 @@ export function renderHomePage(): string {
       }
 
       const params = new URLSearchParams({ limit: '50' });
+      const searchQuery = searchInput.value.trim();
+      const sortValue = sortSelect.value;
+      if (searchQuery) {
+        params.set('q', searchQuery);
+      }
+      if (sortValue && sortValue !== 'default') {
+        params.set('sort', sortValue);
+      }
       if (!reset && nextCursor) {
         params.set('cursor', nextCursor);
       }
@@ -1013,7 +1060,9 @@ export function renderHomePage(): string {
         }
 
         if (reset && data.items.length === 0) {
-          renderEmptyState('登録されている短縮URLはありません。');
+          renderEmptyState(
+            searchQuery ? '条件に一致する短縮URLはありません。' : '登録されている短縮URLはありません。'
+          );
         } else {
           for (const item of data.items) {
             urlListEl.appendChild(createUrlItemElement(item));
@@ -1030,6 +1079,16 @@ export function renderHomePage(): string {
       }
     }
 
+    let searchTimer = null;
+    searchInput.addEventListener('input', () => {
+      if (searchTimer) {
+        clearTimeout(searchTimer);
+      }
+      searchTimer = setTimeout(() => {
+        loadUrls(true);
+      }, 250);
+    });
+    sortSelect.addEventListener('change', () => loadUrls(true));
     refreshListBtn.addEventListener('click', () => loadUrls(true));
     loadMoreBtn.addEventListener('click', () => loadUrls(false));
 

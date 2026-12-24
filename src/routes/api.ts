@@ -85,17 +85,49 @@ apiRoutes.post('/shorten', requireAdminPasscode, async (c) => {
   );
 });
 
-apiRoutes.get('/urls', requireAdminPasscode, async (c) => {
-  const rawLimit = Number(c.req.query('limit') ?? '50');
-  const limit = Number.isFinite(rawLimit) ? Math.min(Math.max(Math.trunc(rawLimit), 1), 100) : 50;
-  const cursor = c.req.query('cursor') || undefined;
+type UrlListItem = {
+  code: string;
+  shortUrl: string;
+  originalUrl: string;
+  clicks: number;
+  createdAt: string | null;
+  expiresAt: string | null;
+};
 
-  const listResult = await c.env.URLS_KV.list({ limit, cursor });
-  const requestOrigin = new URL(c.req.url).origin;
+type SortOption = 'default' | 'clicks_desc' | 'clicks_asc' | 'created_desc' | 'created_asc' | 'code_asc';
 
+function sortUrlItems(items: UrlListItem[], sort: SortOption): UrlListItem[] {
+  return [...items].sort((a, b) => {
+    switch (sort) {
+      case 'clicks_desc':
+        return b.clicks - a.clicks || a.code.localeCompare(b.code);
+      case 'clicks_asc':
+        return a.clicks - b.clicks || a.code.localeCompare(b.code);
+      case 'created_desc': {
+        const aTime = a.createdAt ? Date.parse(a.createdAt) : -Infinity;
+        const bTime = b.createdAt ? Date.parse(b.createdAt) : -Infinity;
+        return bTime - aTime || a.code.localeCompare(b.code);
+      }
+      case 'created_asc': {
+        const aTime = a.createdAt ? Date.parse(a.createdAt) : Infinity;
+        const bTime = b.createdAt ? Date.parse(b.createdAt) : Infinity;
+        return aTime - bTime || a.code.localeCompare(b.code);
+      }
+      case 'code_asc':
+      default:
+        return a.code.localeCompare(b.code);
+    }
+  });
+}
+
+async function fetchUrlItemsByKeys(
+  kv: KVNamespace,
+  keys: KVNamespaceListKey<unknown, string>[],
+  requestOrigin: string
+): Promise<UrlListItem[]> {
   const entries = await Promise.all(
-    listResult.keys.map(async (key) => {
-      const raw = await c.env.URLS_KV.get(key.name);
+    keys.map(async (key) => {
+      const raw = await kv.get(key.name);
       if (raw === null) {
         return null;
       }
@@ -110,12 +142,74 @@ apiRoutes.get('/urls', requireAdminPasscode, async (c) => {
       };
     })
   );
+  return entries.filter((item): item is UrlListItem => item !== null);
+}
+
+apiRoutes.get('/urls', requireAdminPasscode, async (c) => {
+  const rawLimit = Number(c.req.query('limit') ?? '50');
+  const limit = Number.isFinite(rawLimit) ? Math.min(Math.max(Math.trunc(rawLimit), 1), 100) : 50;
+  const cursor = c.req.query('cursor') || undefined;
+  const query = (c.req.query('q') ?? '').trim().toLowerCase();
+  const rawSort = c.req.query('sort') ?? 'default';
+  const validSorts: SortOption[] = [
+    'default',
+    'clicks_desc',
+    'clicks_asc',
+    'created_desc',
+    'created_asc',
+    'code_asc',
+  ];
+  const sort: SortOption = validSorts.includes(rawSort as SortOption)
+    ? (rawSort as SortOption)
+    : 'default';
+
+  const requestOrigin = new URL(c.req.url).origin;
+
+  if (!query && sort === 'default') {
+    const listResult = await c.env.URLS_KV.list({ limit, cursor });
+    const items = await fetchUrlItemsByKeys(c.env.URLS_KV, listResult.keys, requestOrigin);
+
+    return c.json(
+      {
+        items,
+        listComplete: listResult.list_complete,
+        cursor: listResult.list_complete ? null : listResult.cursor,
+      },
+      200
+    );
+  }
+
+  // 検索またはソート指定時は最大 1,000 件まで走査してフィルタ・ソートを行う
+  const allKeys: KVNamespaceListKey<unknown, string>[] = [];
+  let scanCursor: string | undefined;
+  for (let page = 0; page < 10; page++) {
+    const listResult = await c.env.URLS_KV.list({ limit: 100, cursor: scanCursor });
+    allKeys.push(...listResult.keys);
+    if (listResult.list_complete) {
+      break;
+    }
+    scanCursor = listResult.cursor;
+  }
+
+  let items = await fetchUrlItemsByKeys(c.env.URLS_KV, allKeys, requestOrigin);
+
+  if (query) {
+    items = items.filter(
+      (item) =>
+        item.code.toLowerCase().includes(query) ||
+        item.originalUrl.toLowerCase().includes(query)
+    );
+  }
+
+  if (sort !== 'default') {
+    items = sortUrlItems(items, sort);
+  }
 
   return c.json(
     {
-      items: entries.filter((item): item is NonNullable<typeof item> => item !== null),
-      listComplete: listResult.list_complete,
-      cursor: listResult.list_complete ? null : listResult.cursor,
+      items,
+      listComplete: true,
+      cursor: null,
     },
     200
   );
