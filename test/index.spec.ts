@@ -29,6 +29,8 @@ describe('cf-edge-shortener', () => {
     expect(html).toContain('passcode-input');
     expect(html).toContain('ttl-select');
     expect(html).toContain('admin-panel-title');
+    expect(html).toContain('search-input');
+    expect(html).toContain('sort-select');
     expect(html).toContain('url-list');
   });
 
@@ -504,5 +506,91 @@ describe('cf-edge-shortener', () => {
     expect(updated2.originalUrl).toBe('https://example.com/after-edit-2');
     expect(updated2.clicks).toBe(2);
     expect(updated2.expiresAt).toBeNull();
+  });
+
+  it('GET /api/urls は q（検索）および sort（クリック数順・作成日順）に対応する', async () => {
+    await testEnv.URLS_KV.put(
+      'search-alpha',
+      JSON.stringify({
+        url: 'https://example.com/Docs/Alpha',
+        clicks: 5,
+        createdAt: '2026-12-20T10:00:00.000Z',
+      })
+    );
+    await testEnv.URLS_KV.put(
+      'search-beta',
+      JSON.stringify({
+        url: 'https://example.com/blog/beta',
+        clicks: 20,
+        createdAt: '2026-12-22T10:00:00.000Z',
+      })
+    );
+    await testEnv.URLS_KV.put(
+      'search-gamma',
+      JSON.stringify({
+        url: 'https://example.com/docs/gamma',
+        clicks: 1,
+        createdAt: '2026-12-21T10:00:00.000Z',
+      })
+    );
+
+    // 1. q で URL 部分一致（大文字小文字を区別しない）
+    const qUrlRes = await SELF.fetch('http://localhost:8787/api/urls?q=docs', {
+      headers: { 'X-Admin-Passcode': TEST_PASSCODE },
+    });
+    expect(qUrlRes.status).toBe(200);
+    const qUrlBody = (await qUrlRes.json()) as { items: Array<{ code: string }> };
+    expect(qUrlBody.items.map((i) => i.code).sort()).toEqual(['search-alpha', 'search-gamma']);
+
+    // 2. q でコード部分一致 + クリック数多い順
+    const clicksDescRes = await SELF.fetch(
+      'http://localhost:8787/api/urls?q=search-&sort=clicks_desc',
+      { headers: { 'X-Admin-Passcode': TEST_PASSCODE } }
+    );
+    expect(clicksDescRes.status).toBe(200);
+    const clicksDescBody = (await clicksDescRes.json()) as { items: Array<{ code: string }> };
+    expect(clicksDescBody.items.map((i) => i.code)).toEqual([
+      'search-beta',
+      'search-alpha',
+      'search-gamma',
+    ]);
+
+    // 3. クリック数少ない順
+    const clicksAscRes = await SELF.fetch(
+      'http://localhost:8787/api/urls?q=search-&sort=clicks_asc',
+      { headers: { 'X-Admin-Passcode': TEST_PASSCODE } }
+    );
+    expect(clicksAscRes.status).toBe(200);
+    const clicksAscBody = (await clicksAscRes.json()) as { items: Array<{ code: string }> };
+    expect(clicksAscBody.items.map((i) => i.code)).toEqual([
+      'search-gamma',
+      'search-alpha',
+      'search-beta',
+    ]);
+
+    // 4. 作成日新しい順 / 古い順
+    const createdDescRes = await SELF.fetch(
+      'http://localhost:8787/api/urls?q=search-&sort=created_desc',
+      { headers: { 'X-Admin-Passcode': TEST_PASSCODE } }
+    );
+    expect(createdDescRes.status).toBe(200);
+    const createdDescBody = (await createdDescRes.json()) as { items: Array<{ code: string }> };
+    expect(createdDescBody.items.map((i) => i.code)).toEqual([
+      'search-beta',
+      'search-gamma',
+      'search-alpha',
+    ]);
+
+    const createdAscRes = await SELF.fetch(
+      'http://localhost:8787/api/urls?q=search-&sort=created_asc',
+      { headers: { 'X-Admin-Passcode': TEST_PASSCODE } }
+    );
+    expect(createdAscRes.status).toBe(200);
+    const createdAscBody = (await createdAscRes.json()) as { items: Array<{ code: string }> };
+    expect(createdAscBody.items.map((i) => i.code)).toEqual([
+      'search-alpha',
+      'search-gamma',
+      'search-beta',
+    ]);
   });
 });
