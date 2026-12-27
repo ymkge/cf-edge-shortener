@@ -29,7 +29,8 @@ apiRoutes.post('/shorten', requireAdminPasscode, async (c) => {
     body?.url,
     body?.customCode,
     requestOrigin,
-    body?.ttlSeconds
+    body?.ttlSeconds,
+    body?.note
   );
 
   if (!validation.valid) {
@@ -62,6 +63,7 @@ apiRoutes.post('/shorten', requireAdminPasscode, async (c) => {
     clicks: 0,
     createdAt,
     expiration,
+    note: validation.note ?? null,
   };
 
   await c.env.URLS_KV.put(
@@ -80,6 +82,7 @@ apiRoutes.post('/shorten', requireAdminPasscode, async (c) => {
       clicks: 0,
       createdAt,
       expiresAt,
+      note: record.note,
     },
     201
   );
@@ -92,6 +95,7 @@ type UrlListItem = {
   clicks: number;
   createdAt: string | null;
   expiresAt: string | null;
+  note: string | null;
 };
 
 type SortOption = 'default' | 'clicks_desc' | 'clicks_asc' | 'created_desc' | 'created_asc' | 'code_asc';
@@ -139,6 +143,7 @@ async function fetchUrlItemsByKeys(
         clicks: record.clicks,
         createdAt: record.createdAt,
         expiresAt: key.expiration ? new Date(key.expiration * 1000).toISOString() : null,
+        note: record.note ?? null,
       };
     })
   );
@@ -197,7 +202,8 @@ apiRoutes.get('/urls', requireAdminPasscode, async (c) => {
     items = items.filter(
       (item) =>
         item.code.toLowerCase().includes(query) ||
-        item.originalUrl.toLowerCase().includes(query)
+        item.originalUrl.toLowerCase().includes(query) ||
+        (item.note ? item.note.toLowerCase().includes(query) : false)
     );
   }
 
@@ -228,7 +234,8 @@ apiRoutes.put('/urls/:code', requireAdminPasscode, async (c) => {
     body?.url,
     undefined,
     requestOrigin,
-    body?.ttlSeconds
+    body?.ttlSeconds,
+    body?.note
   );
 
   if (!validation.valid) {
@@ -267,6 +274,7 @@ apiRoutes.put('/urls/:code', requireAdminPasscode, async (c) => {
     clicks: existingRecord.clicks,
     createdAt: existingRecord.createdAt,
     expiration: nextExpiration,
+    note: validation.note !== undefined ? validation.note : (existingRecord.note ?? null),
   };
 
   await c.env.URLS_KV.put(code, serializeUrlRecord(updatedRecord), putOptions);
@@ -281,6 +289,7 @@ apiRoutes.put('/urls/:code', requireAdminPasscode, async (c) => {
       clicks: updatedRecord.clicks,
       createdAt: updatedRecord.createdAt,
       expiresAt,
+      note: updatedRecord.note,
     },
     200
   );
