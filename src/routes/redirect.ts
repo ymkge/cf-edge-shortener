@@ -1,6 +1,7 @@
 import { Hono } from 'hono';
 import type { Bindings } from '../types';
 import { incrementClickCount, parseUrlRecord } from '../utils/storage';
+import { renderNotFoundPage } from '../views/notFound';
 
 export const redirectRoutes = new Hono<{ Bindings: Bindings }>();
 
@@ -9,6 +10,10 @@ redirectRoutes.get('/:code', async (c) => {
   const raw = await c.env.URLS_KV.get(code);
 
   if (raw === null) {
+    const accept = c.req.header('accept') ?? '';
+    if (accept.includes('text/html')) {
+      return c.html(renderNotFoundPage(code), 404);
+    }
     return c.json({ error: '指定された短縮URLは見つかりませんでした。' }, 404);
   }
 

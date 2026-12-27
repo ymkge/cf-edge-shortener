@@ -193,9 +193,26 @@ describe('cf-edge-shortener', () => {
     expect(res.status).toBe(400);
   });
 
-  it('存在しない短縮コードへのアクセスは 404 Not Found を返す', async () => {
-    const res = await SELF.fetch('http://localhost:8787/nonexistent-code-999');
-    expect(res.status).toBe(404);
+  it('存在しない短縮コードへのアクセスは 404 Not Found を返す（ブラウザ向け HTML / API 向け JSON）', async () => {
+    const defaultRes = await SELF.fetch('http://localhost:8787/nonexistent-code-999');
+    expect(defaultRes.status).toBe(404);
+    expect(defaultRes.headers.get('content-type')).toContain('application/json');
+
+    const jsonRes = await SELF.fetch('http://localhost:8787/nonexistent-code-999', {
+      headers: { Accept: 'application/json' },
+    });
+    expect(jsonRes.status).toBe(404);
+    expect(jsonRes.headers.get('content-type')).toContain('application/json');
+
+    const htmlRes = await SELF.fetch('http://localhost:8787/%3Cscript%3Ealert(1)%3C%2Fscript%3E', {
+      headers: { Accept: 'text/html,application/xhtml+xml' },
+    });
+    expect(htmlRes.status).toBe(404);
+    expect(htmlRes.headers.get('content-type')).toContain('text/html');
+    const html = await htmlRes.text();
+    expect(html).toContain('リンクが見つかりませんでした');
+    expect(html).toContain('&lt;script&gt;alert(1)&lt;/script&gt;');
+    expect(html).not.toContain('<script>alert(1)</script>');
   });
 
   it('GET /api/urls は認証なし/不正時に 401 を返し、認証済みで登録一覧とページネーションを返す', async () => {
