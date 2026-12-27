@@ -28,6 +28,7 @@ describe('cf-edge-shortener', () => {
     expect(html).toContain('shorten-form');
     expect(html).toContain('passcode-input');
     expect(html).toContain('ttl-select');
+    expect(html).toContain('note-input');
     expect(html).toContain('admin-panel-title');
     expect(html).toContain('search-input');
     expect(html).toContain('sort-select');
@@ -592,5 +593,81 @@ describe('cf-edge-shortener', () => {
       'search-gamma',
       'search-beta',
     ]);
+  });
+
+  it('note（メモ）の登録・バリデーション・更新・検索が正しく動作する', async () => {
+    // 1. 101文字以上のメモまたは非文字列は 400
+    const tooLongRes = await SELF.fetch('http://localhost:8787/api/shorten', {
+      method: 'POST',
+      headers: authHeaders(),
+      body: JSON.stringify({
+        url: 'https://example.com/note-too-long',
+        note: 'あ'.repeat(101),
+      }),
+    });
+    expect(tooLongRes.status).toBe(400);
+
+    const nonStringRes = await SELF.fetch('http://localhost:8787/api/shorten', {
+      method: 'POST',
+      headers: authHeaders(),
+      body: JSON.stringify({
+        url: 'https://example.com/note-non-string',
+        note: 12345,
+      }),
+    });
+    expect(nonStringRes.status).toBe(400);
+
+    // 2. メモ付きで登録
+    const createRes = await SELF.fetch('http://localhost:8787/api/shorten', {
+      method: 'POST',
+      headers: authHeaders(),
+      body: JSON.stringify({
+        url: 'https://example.com/profile-page',
+        customCode: 'note-test-1',
+        note: '  Xプロフィール用  ',
+      }),
+    });
+    expect(createRes.status).toBe(201);
+    const created = (await createRes.json()) as { code: string; note: string | null };
+    expect(created.note).toBe('Xプロフィール用');
+
+    // 3. メモをキーワード検索（大文字・小文字を区別しない）
+    const searchRes = await SELF.fetch(
+      `http://localhost:8787/api/urls?q=${encodeURIComponent('xプロフィール')}`,
+      { headers: { 'X-Admin-Passcode': TEST_PASSCODE } }
+    );
+    expect(searchRes.status).toBe(200);
+    const searchBody = (await searchRes.json()) as {
+      items: Array<{ code: string; note: string | null }>;
+    };
+    expect(searchBody.items.map((i) => i.code)).toContain('note-test-1');
+    expect(searchBody.items.find((i) => i.code === 'note-test-1')?.note).toBe('Xプロフィール用');
+
+    // 4. PUT で note 未指定時は維持される
+    const keepNoteRes = await SELF.fetch('http://localhost:8787/api/urls/note-test-1', {
+      method: 'PUT',
+      headers: authHeaders(),
+      body: JSON.stringify({ url: 'https://example.com/profile-v2' }),
+    });
+    expect(keepNoteRes.status).toBe(200);
+    const kept = (await keepNoteRes.json()) as { note: string | null };
+    expect(kept.note).toBe('Xプロフィール用');
+
+    // 5. PUT で note を更新し、null で解除できる
+    const updateNoteRes = await SELF.fetch('http://localhost:8787/api/urls/note-test-1', {
+      method: 'PUT',
+      headers: authHeaders(),
+      body: JSON.stringify({ url: 'https://example.com/profile-v2', note: '資料共有' }),
+    });
+    expect(updateNoteRes.status).toBe(200);
+    expect(((await updateNoteRes.json()) as { note: string | null }).note).toBe('資料共有');
+
+    const clearNoteRes = await SELF.fetch('http://localhost:8787/api/urls/note-test-1', {
+      method: 'PUT',
+      headers: authHeaders(),
+      body: JSON.stringify({ url: 'https://example.com/profile-v2', note: null }),
+    });
+    expect(clearNoteRes.status).toBe(200);
+    expect(((await clearNoteRes.json()) as { note: string | null }).note).toBeNull();
   });
 });

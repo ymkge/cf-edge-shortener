@@ -3,19 +3,21 @@ export const RESERVED_CODES = new Set(['api', 'health', 'favicon.ico']);
 const CUSTOM_CODE_REGEX = /^[a-zA-Z0-9-]{3,20}$/;
 const MIN_TTL_SECONDS = 60;
 const MAX_TTL_SECONDS = 31_536_000; // 365 days
+const MAX_NOTE_LENGTH = 100;
 
 export type ValidationResult =
-  | { valid: true; url: string; customCode?: string; ttlSeconds?: number }
+  | { valid: true; url: string; customCode?: string; ttlSeconds?: number; note?: string | null }
   | { valid: false; error: string };
 
 /**
- * リクエストの URL、任意の customCode、任意の ttlSeconds を検証する。
+ * リクエストの URL、任意の customCode、任意の ttlSeconds、任意の note を検証する。
  */
 export function validateShortenInput(
   rawUrl: unknown,
   rawCustomCode: unknown,
   requestOrigin: string,
-  rawTtlSeconds?: unknown
+  rawTtlSeconds?: unknown,
+  rawNote?: unknown
 ): ValidationResult {
   if (typeof rawUrl !== 'string' || rawUrl.trim().length === 0) {
     return { valid: false, error: 'url は必須です。' };
@@ -73,8 +75,25 @@ export function validateShortenInput(
     ttlSeconds = rawTtlSeconds;
   }
 
+  let note: string | null | undefined;
+  if (rawNote === null || rawNote === '') {
+    note = null;
+  } else if (rawNote !== undefined) {
+    if (typeof rawNote !== 'string') {
+      return { valid: false, error: 'note は文字列で指定してください。' };
+    }
+    const trimmedNote = rawNote.trim();
+    if (trimmedNote.length > MAX_NOTE_LENGTH) {
+      return {
+        valid: false,
+        error: `note は ${MAX_NOTE_LENGTH} 文字以内で指定してください。`,
+      };
+    }
+    note = trimmedNote.length > 0 ? trimmedNote : null;
+  }
+
   if (rawCustomCode === undefined || rawCustomCode === null || rawCustomCode === '') {
-    return { valid: true, url: parsedUrl.toString(), ttlSeconds };
+    return { valid: true, url: parsedUrl.toString(), ttlSeconds, note };
   }
 
   if (typeof rawCustomCode !== 'string') {
@@ -97,5 +116,5 @@ export function validateShortenInput(
     };
   }
 
-  return { valid: true, url: parsedUrl.toString(), customCode: trimmedCode, ttlSeconds };
+  return { valid: true, url: parsedUrl.toString(), customCode: trimmedCode, ttlSeconds, note };
 }

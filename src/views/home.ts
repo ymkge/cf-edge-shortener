@@ -388,6 +388,20 @@ export function renderHomePage(): string {
       padding: 9px 12px;
       font-size: 0.88rem;
     }
+    .url-item-note {
+      display: inline-block;
+      align-self: flex-start;
+      padding: 2px 8px;
+      font-size: 0.76rem;
+      font-weight: 600;
+      color: #9a3412;
+      background: #ffedd5;
+      border-radius: 999px;
+      max-width: 100%;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
   </style>
 </head>
 <body>
@@ -466,6 +480,18 @@ export function renderHomePage(): string {
           <div class="hint">期限を設定すると、経過後に自動で無効化・削除されます。</div>
         </div>
 
+        <div class="field">
+          <label for="note-input">メモ（任意）</label>
+          <input
+            id="note-input"
+            name="note"
+            type="text"
+            placeholder="例: Xプロフィール用、資料共有"
+            maxlength="100"
+          />
+          <div class="hint">管理パネルでの識別・検索に使えるメモです（100文字以内）。</div>
+        </div>
+
         <button id="submit-btn" type="submit">短縮する</button>
       </form>
 
@@ -482,8 +508,8 @@ export function renderHomePage(): string {
           <input
             id="search-input"
             type="search"
-            placeholder="コードや URL で検索..."
-            aria-label="コードや URL で検索"
+            placeholder="コード・URL・メモで検索..."
+            aria-label="コード・URL・メモで検索"
           />
           <select id="sort-select" aria-label="並び替え">
             <option value="default">デフォルト（コード順）</option>
@@ -516,6 +542,7 @@ export function renderHomePage(): string {
     const urlInput = document.getElementById('url-input');
     const customCodeInput = document.getElementById('custom-code-input');
     const ttlSelect = document.getElementById('ttl-select');
+    const noteInput = document.getElementById('note-input');
     const submitBtn = document.getElementById('submit-btn');
     const resultBox = document.getElementById('result-box');
     const refreshListBtn = document.getElementById('refresh-list-btn');
@@ -712,6 +739,10 @@ export function renderHomePage(): string {
       if (ttlSelect.value) {
         payload.ttlSeconds = Number(ttlSelect.value);
       }
+      const noteValue = noteInput.value.trim();
+      if (noteValue) {
+        payload.note = noteValue;
+      }
 
       try {
         const res = await fetch('/api/shorten', {
@@ -871,6 +902,20 @@ export function renderHomePage(): string {
       original.title = item.originalUrl;
       original.textContent = item.originalUrl;
 
+      const noteEl = document.createElement('div');
+      noteEl.className = 'url-item-note';
+      const updateNoteEl = () => {
+        if (item.note) {
+          noteEl.textContent = item.note;
+          noteEl.title = item.note;
+          noteEl.style.display = 'inline-block';
+        } else {
+          noteEl.textContent = '';
+          noteEl.style.display = 'none';
+        }
+      };
+      updateNoteEl();
+
       const meta = document.createElement('div');
       meta.className = 'url-item-meta';
       const updateMetaText = () => {
@@ -922,6 +967,17 @@ export function renderHomePage(): string {
         ttlWrap.appendChild(ttlLabel);
         ttlWrap.appendChild(ttlField);
 
+        const noteWrap = document.createElement('div');
+        const noteLabel = document.createElement('label');
+        noteLabel.textContent = 'メモ（任意）';
+        const noteField = document.createElement('input');
+        noteField.type = 'text';
+        noteField.maxLength = 100;
+        noteField.placeholder = '例: Xプロフィール用、資料共有';
+        noteField.value = item.note || '';
+        noteWrap.appendChild(noteLabel);
+        noteWrap.appendChild(noteField);
+
         const editError = document.createElement('div');
         editError.className = 'message';
 
@@ -948,6 +1004,7 @@ export function renderHomePage(): string {
 
         editForm.appendChild(urlWrap);
         editForm.appendChild(ttlWrap);
+        editForm.appendChild(noteWrap);
         editForm.appendChild(editError);
         editForm.appendChild(editActions);
 
@@ -957,7 +1014,10 @@ export function renderHomePage(): string {
           editError.className = 'message';
           editError.textContent = '';
 
-          const payload = { url: urlField.value.trim() };
+          const payload = {
+            url: urlField.value.trim(),
+            note: noteField.value.trim() || null,
+          };
           if (ttlField.value === 'none') {
             payload.ttlSeconds = null;
           } else if (ttlField.value !== 'keep') {
@@ -989,8 +1049,10 @@ export function renderHomePage(): string {
             item.originalUrl = data.originalUrl;
             item.expiresAt = data.expiresAt;
             item.clicks = data.clicks;
+            item.note = data.note;
             original.title = data.originalUrl;
             original.textContent = data.originalUrl;
+            updateNoteEl();
             updateMetaText();
 
             editForm.remove();
@@ -1008,6 +1070,7 @@ export function renderHomePage(): string {
       });
 
       card.appendChild(top);
+      card.appendChild(noteEl);
       card.appendChild(original);
       card.appendChild(meta);
       return card;
