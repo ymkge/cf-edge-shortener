@@ -402,6 +402,21 @@ export function renderHomePage(): string {
       text-overflow: ellipsis;
       white-space: nowrap;
     }
+    .panel-header-actions {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .panel-summary {
+      margin: 0 0 12px;
+      padding: 8px 12px;
+      background: #f8fafc;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      font-size: 0.82rem;
+      color: var(--text);
+      font-weight: 600;
+    }
   </style>
 </head>
 <body>
@@ -502,7 +517,10 @@ export function renderHomePage(): string {
       <section aria-labelledby="admin-panel-title">
         <div class="panel-header">
           <h2 id="admin-panel-title" class="panel-title">登録済み URL 一覧（管理パネル）</h2>
-          <button id="refresh-list-btn" type="button" class="secondary-btn">一覧を読み込む</button>
+          <div class="panel-header-actions">
+            <button id="export-btn" type="button" class="secondary-btn">JSON バックアップ</button>
+            <button id="refresh-list-btn" type="button" class="secondary-btn">一覧を読み込む</button>
+          </div>
         </div>
         <div class="panel-controls">
           <input
@@ -519,6 +537,7 @@ export function renderHomePage(): string {
             <option value="created_asc">作成日が古い順</option>
           </select>
         </div>
+        <div id="panel-summary" class="panel-summary" style="display: none;"></div>
         <p class="panel-note">※ Workers KV の結果整合性により、作成・削除やクリック数の反映には数秒かかる場合があります。</p>
         <div id="list-status" class="message" role="status" aria-live="polite"></div>
         <div id="url-list" class="url-list"></div>
@@ -546,6 +565,8 @@ export function renderHomePage(): string {
     const submitBtn = document.getElementById('submit-btn');
     const resultBox = document.getElementById('result-box');
     const refreshListBtn = document.getElementById('refresh-list-btn');
+    const exportBtn = document.getElementById('export-btn');
+    const panelSummary = document.getElementById('panel-summary');
     const searchInput = document.getElementById('search-input');
     const sortSelect = document.getElementById('sort-select');
     const listStatus = document.getElementById('list-status');
@@ -554,6 +575,7 @@ export function renderHomePage(): string {
     const loadMoreBtn = document.getElementById('load-more-btn');
 
     let nextCursor = null;
+    let renderedItems = [];
     let currentPasscode = sessionStorage.getItem('adminPasscode') || '';
 
     function showAuthError(message) {
@@ -585,6 +607,8 @@ export function renderHomePage(): string {
       resultBox.textContent = '';
       urlListEl.innerHTML = '';
       loadMoreWrap.style.display = 'none';
+      panelSummary.style.display = 'none';
+      renderedItems = [];
       if (message) {
         showAuthError(message);
       } else {
@@ -881,6 +905,8 @@ export function renderHomePage(): string {
             return;
           }
           card.remove();
+          renderedItems = renderedItems.filter((entry) => entry.code !== item.code);
+          updatePanelSummary();
           if (urlListEl.children.length === 0) {
             renderEmptyState('登録されている短縮URLはありません。');
           }
@@ -1076,6 +1102,21 @@ export function renderHomePage(): string {
       return card;
     }
 
+    function updatePanelSummary() {
+      if (renderedItems.length === 0) {
+        panelSummary.style.display = 'none';
+        panelSummary.textContent = '';
+        return;
+      }
+      const totalClicks = renderedItems.reduce(
+        (sum, entry) => sum + (typeof entry.clicks === 'number' ? entry.clicks : 0),
+        0
+      );
+      panelSummary.textContent =
+        '表示中: ' + renderedItems.length + ' 件 ｜ 合計クリック数: ' + totalClicks + ' 回';
+      panelSummary.style.display = 'block';
+    }
+
     async function loadUrls(reset) {
       if (!currentPasscode) {
         lockApp('管理者パスコードを入力してください。');
@@ -1120,6 +1161,7 @@ export function renderHomePage(): string {
 
         if (reset) {
           urlListEl.innerHTML = '';
+          renderedItems = [];
         }
 
         if (reset && data.items.length === 0) {
@@ -1128,10 +1170,12 @@ export function renderHomePage(): string {
           );
         } else {
           for (const item of data.items) {
+            renderedItems.push(item);
             urlListEl.appendChild(createUrlItemElement(item));
           }
         }
 
+        updatePanelSummary();
         nextCursor = data.cursor;
         loadMoreWrap.style.display = data.listComplete ? 'none' : 'block';
       } catch {
@@ -1154,6 +1198,50 @@ export function renderHomePage(): string {
     sortSelect.addEventListener('change', () => loadUrls(true));
     refreshListBtn.addEventListener('click', () => loadUrls(true));
     loadMoreBtn.addEventListener('click', () => loadUrls(false));
+
+    exportBtn.addEventListener('click', async () => {
+      if (!currentPasscode) {
+        lockApp('管理者パスコードを入力してください。');
+        return;
+      }
+
+      clearListStatus();
+      exportBtn.disabled = true;
+      const originalText = exportBtn.textContent;
+      exportBtn.textContent = '出力中...';
+
+      try {
+        const res = await fetch('/api/export', {
+          headers: { 'X-Admin-Passcode': currentPasscode },
+        });
+
+        if (!res.ok) {
+          const data = await res.json().catch(() => ({}));
+          if (res.status === 401) {
+            lockApp(data.error || '認証が無効です。再度パスコードを入力してください。');
+            return;
+          }
+          showListError(data.error || 'バックアップの出力に失敗しました。');
+          return;
+        }
+
+        const blob = await res.blob();
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        const datePart = new Date().toISOString().slice(0, 10);
+        a.download = 'cf-edge-shortener-backup-' + datePart + '.json';
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        URL.revokeObjectURL(url);
+      } catch {
+        showListError('バックアップ出力中に通信エラーが発生しました。');
+      } finally {
+        exportBtn.disabled = false;
+        exportBtn.textContent = originalText;
+      }
+    });
 
     if (currentPasscode) {
       verifyPasscode(currentPasscode)

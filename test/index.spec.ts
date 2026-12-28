@@ -30,6 +30,8 @@ describe('cf-edge-shortener', () => {
     expect(html).toContain('ttl-select');
     expect(html).toContain('note-input');
     expect(html).toContain('admin-panel-title');
+    expect(html).toContain('export-btn');
+    expect(html).toContain('panel-summary');
     expect(html).toContain('search-input');
     expect(html).toContain('sort-select');
     expect(html).toContain('url-list');
@@ -686,5 +688,56 @@ describe('cf-edge-shortener', () => {
     });
     expect(clearNoteRes.status).toBe(200);
     expect(((await clearNoteRes.json()) as { note: string | null }).note).toBeNull();
+  });
+
+  it('GET /api/export は認証チェックを行い、全登録データの JSON バックアップを返す', async () => {
+    const noAuthRes = await SELF.fetch('http://localhost:8787/api/export');
+    expect(noAuthRes.status).toBe(401);
+
+    const wrongAuthRes = await SELF.fetch('http://localhost:8787/api/export', {
+      headers: { 'X-Admin-Passcode': 'wrong-passcode' },
+    });
+    expect(wrongAuthRes.status).toBe(401);
+
+    await testEnv.URLS_KV.put(
+      'export-sample',
+      JSON.stringify({
+        url: 'https://example.com/export-target',
+        clicks: 7,
+        createdAt: '2026-12-28T00:00:00.000Z',
+        note: 'バックアップ検証',
+      })
+    );
+
+    const exportRes = await SELF.fetch('http://localhost:8787/api/export', {
+      headers: { 'X-Admin-Passcode': TEST_PASSCODE },
+    });
+    expect(exportRes.status).toBe(200);
+    expect(exportRes.headers.get('content-type')).toContain('application/json');
+    expect(exportRes.headers.get('cache-control')).toBe('no-store');
+    expect(exportRes.headers.get('content-disposition')).toMatch(
+      /^attachment; filename="cf-edge-shortener-backup-\d{4}-\d{2}-\d{2}\.json"$/
+    );
+
+    const backup = (await exportRes.json()) as {
+      exportedAt: string;
+      totalUrls: number;
+      totalClicks: number;
+      items: Array<{
+        code: string;
+        originalUrl: string;
+        clicks: number;
+        note: string | null;
+      }>;
+    };
+
+    expect(Number.isNaN(Date.parse(backup.exportedAt))).toBe(false);
+    expect(backup.totalUrls).toBe(backup.items.length);
+    expect(backup.totalClicks).toBeGreaterThanOrEqual(7);
+    const found = backup.items.find((item) => item.code === 'export-sample');
+    expect(found).toBeDefined();
+    expect(found?.originalUrl).toBe('https://example.com/export-target');
+    expect(found?.clicks).toBe(7);
+    expect(found?.note).toBe('バックアップ検証');
   });
 });

@@ -150,6 +150,23 @@ async function fetchUrlItemsByKeys(
   return entries.filter((item): item is UrlListItem => item !== null);
 }
 
+async function listAllUrlItems(
+  kv: KVNamespace,
+  requestOrigin: string
+): Promise<UrlListItem[]> {
+  const allKeys: KVNamespaceListKey<unknown, string>[] = [];
+  let scanCursor: string | undefined;
+  for (let page = 0; page < 10; page++) {
+    const listResult = await kv.list({ limit: 100, cursor: scanCursor });
+    allKeys.push(...listResult.keys);
+    if (listResult.list_complete) {
+      break;
+    }
+    scanCursor = listResult.cursor;
+  }
+  return fetchUrlItemsByKeys(kv, allKeys, requestOrigin);
+}
+
 apiRoutes.get('/urls', requireAdminPasscode, async (c) => {
   const rawLimit = Number(c.req.query('limit') ?? '50');
   const limit = Number.isFinite(rawLimit) ? Math.min(Math.max(Math.trunc(rawLimit), 1), 100) : 50;
@@ -184,19 +201,7 @@ apiRoutes.get('/urls', requireAdminPasscode, async (c) => {
     );
   }
 
-  // 検索またはソート指定時は最大 1,000 件まで走査してフィルタ・ソートを行う
-  const allKeys: KVNamespaceListKey<unknown, string>[] = [];
-  let scanCursor: string | undefined;
-  for (let page = 0; page < 10; page++) {
-    const listResult = await c.env.URLS_KV.list({ limit: 100, cursor: scanCursor });
-    allKeys.push(...listResult.keys);
-    if (listResult.list_complete) {
-      break;
-    }
-    scanCursor = listResult.cursor;
-  }
-
-  let items = await fetchUrlItemsByKeys(c.env.URLS_KV, allKeys, requestOrigin);
+  let items = await listAllUrlItems(c.env.URLS_KV, requestOrigin);
 
   if (query) {
     items = items.filter(
@@ -219,6 +224,34 @@ apiRoutes.get('/urls', requireAdminPasscode, async (c) => {
     },
     200
   );
+});
+
+apiRoutes.get('/export', requireAdminPasscode, async (c) => {
+  const requestOrigin = new URL(c.req.url).origin;
+  const items = sortUrlItems(
+    await listAllUrlItems(c.env.URLS_KV, requestOrigin),
+    'code_asc'
+  );
+  const totalClicks = items.reduce((sum, item) => sum + item.clicks, 0);
+  const exportedAt = new Date().toISOString();
+  const datePart = exportedAt.slice(0, 10);
+
+  const payload = JSON.stringify(
+    {
+      exportedAt,
+      totalUrls: items.length,
+      totalClicks,
+      items,
+    },
+    null,
+    2
+  );
+
+  return c.body(payload, 200, {
+    'Content-Type': 'application/json; charset=utf-8',
+    'Content-Disposition': `attachment; filename="cf-edge-shortener-backup-${datePart}.json"`,
+    'Cache-Control': 'no-store',
+  });
 });
 
 apiRoutes.put('/urls/:code', requireAdminPasscode, async (c) => {
