@@ -64,6 +64,7 @@ apiRoutes.post('/shorten', requireAdminPasscode, async (c) => {
     createdAt,
     expiration,
     note: validation.note ?? null,
+    disabled: false,
   };
 
   await c.env.URLS_KV.put(
@@ -83,6 +84,7 @@ apiRoutes.post('/shorten', requireAdminPasscode, async (c) => {
       createdAt,
       expiresAt,
       note: record.note,
+      disabled: false,
     },
     201
   );
@@ -96,6 +98,7 @@ type UrlListItem = {
   createdAt: string | null;
   expiresAt: string | null;
   note: string | null;
+  disabled: boolean;
 };
 
 type SortOption = 'default' | 'clicks_desc' | 'clicks_asc' | 'created_desc' | 'created_asc' | 'code_asc';
@@ -145,6 +148,7 @@ async function fetchUrlItemsByKeys(
         createdAt: record.createdAt,
         expiresAt: key.expiration ? new Date(key.expiration * 1000).toISOString() : null,
         note: record.note ?? null,
+        disabled: Boolean(record.disabled),
       };
     })
   );
@@ -355,6 +359,7 @@ apiRoutes.post('/import', requireAdminPasscode, async (c) => {
       createdAt,
       expiration,
       note: validation.note ?? null,
+      disabled: Boolean(item.disabled),
     };
 
     await c.env.URLS_KV.put(code, serializeUrlRecord(record), putOptions);
@@ -372,17 +377,8 @@ apiRoutes.put('/urls/:code', requireAdminPasscode, async (c) => {
     return c.json({ error: 'リクエストボディは有効なJSON形式で指定してください。' }, 400);
   }
 
-  const requestOrigin = new URL(c.req.url).origin;
-  const validation = validateShortenInput(
-    body?.url,
-    undefined,
-    requestOrigin,
-    body?.ttlSeconds,
-    body?.note
-  );
-
-  if (!validation.valid) {
-    return c.json({ error: validation.error }, 400);
+  if (body?.disabled !== undefined && typeof body?.disabled !== 'boolean') {
+    return c.json({ error: 'disabled は boolean で指定してください。' }, 400);
   }
 
   const code = c.req.param('code');
@@ -393,17 +389,47 @@ apiRoutes.put('/urls/:code', requireAdminPasscode, async (c) => {
   }
 
   const existingRecord = parseUrlRecord(existingRaw);
+  const requestOrigin = new URL(c.req.url).origin;
   const nowSeconds = Math.floor(Date.now() / 1000);
 
+  const isToggleOnly = body?.url === undefined && typeof body?.disabled === 'boolean';
+
+  let nextUrl = existingRecord.url;
+  let nextNote = existingRecord.note ?? null;
   let nextExpiration: number | undefined;
   let putOptions: KVNamespacePutOptions | undefined;
 
-  if (validation.ttlSeconds !== undefined) {
-    nextExpiration = nowSeconds + validation.ttlSeconds;
-    putOptions = { expirationTtl: validation.ttlSeconds };
-  } else if (body?.ttlSeconds === null || body?.ttlSeconds === '') {
-    nextExpiration = undefined;
-    putOptions = undefined;
+  if (!isToggleOnly) {
+    const validation = validateShortenInput(
+      body?.url,
+      undefined,
+      requestOrigin,
+      body?.ttlSeconds,
+      body?.note
+    );
+
+    if (!validation.valid) {
+      return c.json({ error: validation.error }, 400);
+    }
+
+    nextUrl = validation.url;
+    if (validation.note !== undefined) {
+      nextNote = validation.note;
+    }
+
+    if (validation.ttlSeconds !== undefined) {
+      nextExpiration = nowSeconds + validation.ttlSeconds;
+      putOptions = { expirationTtl: validation.ttlSeconds };
+    } else if (body?.ttlSeconds === null || body?.ttlSeconds === '') {
+      nextExpiration = undefined;
+      putOptions = undefined;
+    } else if (
+      typeof existingRecord.expiration === 'number' &&
+      existingRecord.expiration > nowSeconds + 60
+    ) {
+      nextExpiration = existingRecord.expiration;
+      putOptions = { expiration: existingRecord.expiration };
+    }
   } else if (
     typeof existingRecord.expiration === 'number' &&
     existingRecord.expiration > nowSeconds + 60
@@ -412,12 +438,16 @@ apiRoutes.put('/urls/:code', requireAdminPasscode, async (c) => {
     putOptions = { expiration: existingRecord.expiration };
   }
 
+  const nextDisabled =
+    typeof body?.disabled === 'boolean' ? body.disabled : Boolean(existingRecord.disabled);
+
   const updatedRecord = {
-    url: validation.url,
+    url: nextUrl,
     clicks: existingRecord.clicks,
     createdAt: existingRecord.createdAt,
     expiration: nextExpiration,
-    note: validation.note !== undefined ? validation.note : (existingRecord.note ?? null),
+    note: nextNote,
+    disabled: nextDisabled,
   };
 
   await c.env.URLS_KV.put(code, serializeUrlRecord(updatedRecord), putOptions);
@@ -433,6 +463,7 @@ apiRoutes.put('/urls/:code', requireAdminPasscode, async (c) => {
       createdAt: updatedRecord.createdAt,
       expiresAt,
       note: updatedRecord.note,
+      disabled: updatedRecord.disabled,
     },
     200
   );

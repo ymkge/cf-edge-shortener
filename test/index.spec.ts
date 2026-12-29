@@ -953,4 +953,68 @@ describe('cf-edge-shortener', () => {
     const exportBody = (await exportRes.json()) as { items: Array<{ code: string }> };
     expect(exportBody.items.some((item) => item.code.startsWith('__ratelimit:'))).toBe(false);
   });
+
+  it('PUT /api/urls/:code で一時停止（disabled: true）と再開（disabled: false）を切り替えられる', async () => {
+    const createRes = await SELF.fetch('http://localhost:8787/api/shorten', {
+      method: 'POST',
+      headers: authHeaders(),
+      body: JSON.stringify({
+        url: 'https://example.com/pause-target',
+        customCode: 'pause-test-1',
+        note: '一時停止テスト',
+      }),
+    });
+    expect(createRes.status).toBe(201);
+    expect(((await createRes.json()) as { disabled: boolean }).disabled).toBe(false);
+
+    // 1回アクセスして clicks=1 にする
+    const activeRes = await SELF.fetch('http://localhost:8787/pause-test-1', {
+      redirect: 'manual',
+    });
+    expect(activeRes.status).toBe(302);
+
+    // 一時停止（url 未指定で disabled のみ更新）
+    const pauseRes = await SELF.fetch('http://localhost:8787/api/urls/pause-test-1', {
+      method: 'PUT',
+      headers: authHeaders(),
+      body: JSON.stringify({ disabled: true }),
+    });
+    expect(pauseRes.status).toBe(200);
+    const pausedBody = (await pauseRes.json()) as {
+      disabled: boolean;
+      clicks: number;
+      note: string | null;
+    };
+    expect(pausedBody.disabled).toBe(true);
+    expect(pausedBody.clicks).toBe(1);
+    expect(pausedBody.note).toBe('一時停止テスト');
+
+    // 停止中は 404（JSON / HTML）になり、clicks も増えない
+    const pausedJsonRes = await SELF.fetch('http://localhost:8787/pause-test-1');
+    expect(pausedJsonRes.status).toBe(404);
+
+    const pausedHtmlRes = await SELF.fetch('http://localhost:8787/pause-test-1', {
+      headers: { Accept: 'text/html' },
+    });
+    expect(pausedHtmlRes.status).toBe(404);
+    expect(await pausedHtmlRes.text()).toContain('一時停止中');
+
+    // 再開
+    const resumeRes = await SELF.fetch('http://localhost:8787/api/urls/pause-test-1', {
+      method: 'PUT',
+      headers: authHeaders(),
+      body: JSON.stringify({ disabled: false }),
+    });
+    expect(resumeRes.status).toBe(200);
+    const resumedBody = (await resumeRes.json()) as { disabled: boolean; clicks: number };
+    expect(resumedBody.disabled).toBe(false);
+    expect(resumedBody.clicks).toBe(1);
+
+    // 再開後は再び 302 リダイレクトされる
+    const resumedRedirectRes = await SELF.fetch('http://localhost:8787/pause-test-1', {
+      redirect: 'manual',
+    });
+    expect(resumedRedirectRes.status).toBe(302);
+    expect(resumedRedirectRes.headers.get('location')).toBe('https://example.com/pause-target');
+  });
 });
