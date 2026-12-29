@@ -4,6 +4,7 @@ export type UrlRecord = {
   createdAt: string | null;
   expiration?: number;
   note?: string | null;
+  disabled?: boolean;
 };
 
 /**
@@ -21,6 +22,7 @@ export function parseUrlRecord(raw: string): UrlRecord {
           createdAt: typeof parsed.createdAt === 'string' ? parsed.createdAt : null,
           expiration: typeof parsed.expiration === 'number' ? parsed.expiration : undefined,
           note: typeof parsed.note === 'string' && parsed.note.length > 0 ? parsed.note : null,
+          disabled: Boolean(parsed.disabled),
         };
       }
     } catch {
@@ -33,6 +35,7 @@ export function parseUrlRecord(raw: string): UrlRecord {
     clicks: 0,
     createdAt: null,
     note: null,
+    disabled: false,
   };
 }
 

@@ -442,6 +442,25 @@ export function renderHomePage(): string {
       padding: 8px 10px;
       font-size: 0.85rem;
     }
+    .url-item.is-disabled {
+      opacity: 0.72;
+      background: #f8fafc;
+    }
+    .url-item-code-wrap {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .status-badge-paused {
+      display: inline-block;
+      padding: 2px 7px;
+      font-size: 0.72rem;
+      font-weight: 700;
+      color: #475569;
+      background: #e2e8f0;
+      border-radius: 999px;
+    }
   </style>
 </head>
 <body>
@@ -864,10 +883,13 @@ export function renderHomePage(): string {
 
     function createUrlItemElement(item) {
       const card = document.createElement('div');
-      card.className = 'url-item';
+      card.className = 'url-item' + (item.disabled ? ' is-disabled' : '');
 
       const top = document.createElement('div');
       top.className = 'url-item-top';
+
+      const codeWrap = document.createElement('div');
+      codeWrap.className = 'url-item-code-wrap';
 
       const codeLink = document.createElement('a');
       codeLink.className = 'url-item-code';
@@ -875,6 +897,14 @@ export function renderHomePage(): string {
       codeLink.target = '_blank';
       codeLink.rel = 'noopener noreferrer';
       codeLink.textContent = '/' + item.code;
+
+      const pausedBadge = document.createElement('span');
+      pausedBadge.className = 'status-badge-paused';
+      pausedBadge.textContent = '停止中';
+      pausedBadge.style.display = item.disabled ? 'inline-block' : 'none';
+
+      codeWrap.appendChild(codeLink);
+      codeWrap.appendChild(pausedBadge);
 
       const actions = document.createElement('div');
       actions.className = 'url-item-actions';
@@ -926,6 +956,45 @@ export function renderHomePage(): string {
 
       let editForm = null;
 
+      const toggleBtn = document.createElement('button');
+      toggleBtn.type = 'button';
+      toggleBtn.className = 'copy-btn';
+      toggleBtn.style.padding = '6px 10px';
+      toggleBtn.style.fontSize = '0.8rem';
+      toggleBtn.textContent = item.disabled ? '再開' : '一時停止';
+      toggleBtn.addEventListener('click', async () => {
+        toggleBtn.disabled = true;
+        clearListStatus();
+        try {
+          const res = await fetch('/api/urls/' + encodeURIComponent(item.code), {
+            method: 'PUT',
+            headers: {
+              'Content-Type': 'application/json',
+              'X-Admin-Passcode': currentPasscode,
+            },
+            body: JSON.stringify({ disabled: !item.disabled }),
+          });
+          const data = await res.json();
+          if (!res.ok) {
+            if (res.status === 401) {
+              lockApp(data.error || '認証が無効です。再度パスコードを入力してください。');
+              return;
+            }
+            showListError(data.error || '状態の切り替えに失敗しました。');
+            return;
+          }
+
+          item.disabled = Boolean(data.disabled);
+          card.className = 'url-item' + (item.disabled ? ' is-disabled' : '');
+          pausedBadge.style.display = item.disabled ? 'inline-block' : 'none';
+          toggleBtn.textContent = item.disabled ? '再開' : '一時停止';
+        } catch {
+          showListError('状態切り替え中に通信エラーが発生しました。');
+        } finally {
+          toggleBtn.disabled = false;
+        }
+      });
+
       const deleteBtn = document.createElement('button');
       deleteBtn.type = 'button';
       deleteBtn.className = 'danger-btn';
@@ -966,8 +1035,9 @@ export function renderHomePage(): string {
       actions.appendChild(copyBtn);
       actions.appendChild(qrBtn);
       actions.appendChild(editBtn);
+      actions.appendChild(toggleBtn);
       actions.appendChild(deleteBtn);
-      top.appendChild(codeLink);
+      top.appendChild(codeWrap);
       top.appendChild(actions);
 
       const original = document.createElement('div');

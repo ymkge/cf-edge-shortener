@@ -103,7 +103,7 @@ export function renderNotFoundPage(code: string): string {
   <main class="card">
     <div class="badge">404 Not Found</div>
     <h1>リンクが見つかりませんでした</h1>
-    <p>ご指定の短縮URLは無効か、有効期限が切れて削除された可能性があります。</p>
+    <p>ご指定の短縮URLは無効か、有効期限が切れているか、現在一時停止中です。</p>
     <div class="code-box">/${safeCode}</div>
     <div>
       <a class="home-link" href="/">トップページへ戻る</a>
