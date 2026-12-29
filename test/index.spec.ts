@@ -30,6 +30,8 @@ describe('cf-edge-shortener', () => {
     expect(html).toContain('ttl-select');
     expect(html).toContain('note-input');
     expect(html).toContain('admin-panel-title');
+    expect(html).toContain('import-btn');
+    expect(html).toContain('import-file-input');
     expect(html).toContain('export-btn');
     expect(html).toContain('panel-summary');
     expect(html).toContain('search-input');
@@ -739,5 +741,130 @@ describe('cf-edge-shortener', () => {
     expect(found?.originalUrl).toBe('https://example.com/export-target');
     expect(found?.clicks).toBe(7);
     expect(found?.note).toBe('バックアップ検証');
+  });
+
+  it('POST /api/import は認証・バリデーションを行い、skip/overwrite モードでバックアップを復元できる', async () => {
+    const noAuthRes = await SELF.fetch('http://localhost:8787/api/import', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ items: [] }),
+    });
+    expect(noAuthRes.status).toBe(401);
+
+    const badPayloadRes = await SELF.fetch('http://localhost:8787/api/import', {
+      method: 'POST',
+      headers: authHeaders(),
+      body: JSON.stringify({ mode: 'invalid', items: [] }),
+    });
+    expect(badPayloadRes.status).toBe(400);
+
+    const notArrayRes = await SELF.fetch('http://localhost:8787/api/import', {
+      method: 'POST',
+      headers: authHeaders(),
+      body: JSON.stringify({ items: 'not-an-array' }),
+    });
+    expect(notArrayRes.status).toBe(400);
+
+    // 既存データを1件用意
+    await testEnv.URLS_KV.put(
+      'import-existing',
+      JSON.stringify({
+        url: 'https://example.com/original-existing',
+        clicks: 10,
+        createdAt: '2026-12-20T00:00:00.000Z',
+        note: '既存メモ',
+      })
+    );
+
+    const futureIso = new Date(Date.now() + 3600 * 1000).toISOString();
+    const pastIso = new Date(Date.now() - 60 * 1000).toISOString();
+
+    // 1. skip モード：新規復元 + 既存スキップ + 期限切れスキップ + 不正項目を failed へ
+    const skipRes = await SELF.fetch('http://localhost:8787/api/import', {
+      method: 'POST',
+      headers: authHeaders(),
+      body: JSON.stringify({
+        mode: 'skip',
+        items: [
+          {
+            code: 'import-new-1',
+            originalUrl: 'https://example.com/restored-1',
+            note: '復元メモ',
+            clicks: 42,
+            createdAt: '2026-12-25T12:00:00.000Z',
+            expiresAt: futureIso,
+          },
+          {
+            code: 'import-existing',
+            originalUrl: 'https://example.com/should-not-overwrite',
+            clicks: 99,
+          },
+          {
+            code: 'import-expired',
+            originalUrl: 'https://example.com/expired',
+            expiresAt: pastIso,
+          },
+          {
+            code: 'api',
+            originalUrl: 'https://example.com/reserved',
+          },
+          {
+            code: 'import-bad-url',
+            originalUrl: 'javascript:alert(1)',
+          },
+        ],
+      }),
+    });
+    expect(skipRes.status).toBe(200);
+    const skipResult = (await skipRes.json()) as {
+      imported: number;
+      skipped: number;
+      failed: Array<{ code: string; error: string }>;
+    };
+    expect(skipResult.imported).toBe(1);
+    expect(skipResult.skipped).toBe(2); // existing + expired
+    expect(skipResult.failed.map((f) => f.code).sort()).toEqual(['api', 'import-bad-url']);
+
+    // 復元されたリンクでリダイレクトできること
+    const redirectRes = await SELF.fetch('http://localhost:8787/import-new-1', {
+      redirect: 'manual',
+    });
+    expect(redirectRes.status).toBe(302);
+    expect(redirectRes.headers.get('location')).toBe('https://example.com/restored-1');
+
+    // 既存リンクは上書きされていないこと
+    const existingRedirectRes = await SELF.fetch('http://localhost:8787/import-existing', {
+      redirect: 'manual',
+    });
+    expect(existingRedirectRes.headers.get('location')).toBe('https://example.com/original-existing');
+
+    // 2. overwrite モード：既存コードが上書きされること
+    const overwriteRes = await SELF.fetch('http://localhost:8787/api/import', {
+      method: 'POST',
+      headers: authHeaders(),
+      body: JSON.stringify({
+        mode: 'overwrite',
+        items: [
+          {
+            code: 'import-existing',
+            originalUrl: 'https://example.com/overwritten',
+            note: '上書きメモ',
+            clicks: 55,
+          },
+        ],
+      }),
+    });
+    expect(overwriteRes.status).toBe(200);
+    const overwriteResult = (await overwriteRes.json()) as {
+      imported: number;
+      skipped: number;
+      failed: Array<{ code: string; error: string }>;
+    };
+    expect(overwriteResult).toEqual({ imported: 1, skipped: 0, failed: [] });
+
+    const afterOverwriteRes = await SELF.fetch('http://localhost:8787/import-existing', {
+      redirect: 'manual',
+    });
+    expect(afterOverwriteRes.headers.get('location')).toBe('https://example.com/overwritten');
   });
 });
