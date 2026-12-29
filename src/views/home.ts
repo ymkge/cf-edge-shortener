@@ -417,6 +417,31 @@ export function renderHomePage(): string {
       color: var(--text);
       font-weight: 600;
     }
+    .import-panel {
+      margin-bottom: 14px;
+      padding: 14px;
+      background: #f8fafc;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      display: none;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .import-panel-row {
+      display: flex;
+      gap: 8px;
+      align-items: center;
+      flex-wrap: wrap;
+    }
+    .import-panel-row input[type="file"] {
+      flex: 1 1 200px;
+      font-size: 0.84rem;
+    }
+    .import-panel-row select {
+      flex: 0 1 210px;
+      padding: 8px 10px;
+      font-size: 0.85rem;
+    }
   </style>
 </head>
 <body>
@@ -518,9 +543,22 @@ export function renderHomePage(): string {
         <div class="panel-header">
           <h2 id="admin-panel-title" class="panel-title">登録済み URL 一覧（管理パネル）</h2>
           <div class="panel-header-actions">
+            <button id="import-btn" type="button" class="secondary-btn">JSON インポート</button>
             <button id="export-btn" type="button" class="secondary-btn">JSON バックアップ</button>
             <button id="refresh-list-btn" type="button" class="secondary-btn">一覧を読み込む</button>
           </div>
+        </div>
+        <div id="import-panel" class="import-panel">
+          <div style="font-size: 0.84rem; font-weight: 600;">バックアップ JSON から復元</div>
+          <div class="import-panel-row">
+            <input id="import-file-input" type="file" accept=".json,application/json" />
+            <select id="import-mode-select" aria-label="重複時の動作">
+              <option value="skip">重複時はスキップ（既存を保護）</option>
+              <option value="overwrite">重複時は上書き</option>
+            </select>
+            <button id="run-import-btn" type="button" class="save-btn">復元を実行</button>
+          </div>
+          <div id="import-status" class="message" style="margin-top: 4px;" role="status" aria-live="polite"></div>
         </div>
         <div class="panel-controls">
           <input
@@ -565,6 +603,12 @@ export function renderHomePage(): string {
     const submitBtn = document.getElementById('submit-btn');
     const resultBox = document.getElementById('result-box');
     const refreshListBtn = document.getElementById('refresh-list-btn');
+    const importBtn = document.getElementById('import-btn');
+    const importPanel = document.getElementById('import-panel');
+    const importFileInput = document.getElementById('import-file-input');
+    const importModeSelect = document.getElementById('import-mode-select');
+    const runImportBtn = document.getElementById('run-import-btn');
+    const importStatus = document.getElementById('import-status');
     const exportBtn = document.getElementById('export-btn');
     const panelSummary = document.getElementById('panel-summary');
     const searchInput = document.getElementById('search-input');
@@ -608,6 +652,9 @@ export function renderHomePage(): string {
       urlListEl.innerHTML = '';
       loadMoreWrap.style.display = 'none';
       panelSummary.style.display = 'none';
+      importPanel.style.display = 'none';
+      importStatus.className = 'message';
+      importStatus.textContent = '';
       renderedItems = [];
       if (message) {
         showAuthError(message);
@@ -1240,6 +1287,81 @@ export function renderHomePage(): string {
       } finally {
         exportBtn.disabled = false;
         exportBtn.textContent = originalText;
+      }
+    });
+
+    importBtn.addEventListener('click', () => {
+      const isOpen = importPanel.style.display === 'flex';
+      importPanel.style.display = isOpen ? 'none' : 'flex';
+    });
+
+    runImportBtn.addEventListener('click', async () => {
+      if (!currentPasscode) {
+        lockApp('管理者パスコードを入力してください。');
+        return;
+      }
+
+      const file = importFileInput.files && importFileInput.files[0];
+      if (!file) {
+        importStatus.className = 'message error';
+        importStatus.textContent = '復元する JSON ファイルを選択してください。';
+        return;
+      }
+
+      runImportBtn.disabled = true;
+      importStatus.className = 'message';
+      importStatus.textContent = '';
+
+      try {
+        const text = await file.text();
+        const parsed = JSON.parse(text);
+        const items = Array.isArray(parsed) ? parsed : parsed && parsed.items;
+        if (!Array.isArray(items)) {
+          importStatus.className = 'message error';
+          importStatus.textContent = 'JSON ファイル内に items 配列が見つかりませんでした。';
+          return;
+        }
+
+        const res = await fetch('/api/import', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-Admin-Passcode': currentPasscode,
+          },
+          body: JSON.stringify({
+            mode: importModeSelect.value,
+            items,
+          }),
+        });
+        const data = await res.json();
+
+        if (!res.ok) {
+          if (res.status === 401) {
+            lockApp(data.error || '認証が無効です。再度パスコードを入力してください。');
+            return;
+          }
+          importStatus.className = 'message error';
+          importStatus.textContent = data.error || 'インポートに失敗しました。';
+          return;
+        }
+
+        const failedCount = Array.isArray(data.failed) ? data.failed.length : 0;
+        importStatus.className = 'message success';
+        importStatus.textContent =
+          '復元完了：登録・更新 ' +
+          data.imported +
+          ' 件 ／ スキップ ' +
+          data.skipped +
+          ' 件 ／ エラー ' +
+          failedCount +
+          ' 件';
+        importFileInput.value = '';
+        loadUrls(true);
+      } catch {
+        importStatus.className = 'message error';
+        importStatus.textContent = 'JSON ファイルの読み込みまたは通信に失敗しました。';
+      } finally {
+        runImportBtn.disabled = false;
       }
     });
 

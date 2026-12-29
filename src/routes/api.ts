@@ -254,6 +254,115 @@ apiRoutes.get('/export', requireAdminPasscode, async (c) => {
   });
 });
 
+const MAX_IMPORT_ITEMS = 500;
+
+apiRoutes.post('/import', requireAdminPasscode, async (c) => {
+  let body: Record<string, unknown>;
+  try {
+    body = await c.req.json();
+  } catch {
+    return c.json({ error: 'リクエストボディは有効なJSON形式で指定してください。' }, 400);
+  }
+
+  const mode = body?.mode ?? 'skip';
+  if (mode !== 'skip' && mode !== 'overwrite') {
+    return c.json({ error: 'mode は "skip" または "overwrite" を指定してください。' }, 400);
+  }
+
+  if (!Array.isArray(body?.items)) {
+    return c.json({ error: 'items は配列で指定してください。' }, 400);
+  }
+
+  if (body.items.length > MAX_IMPORT_ITEMS) {
+    return c.json(
+      { error: `1回のインポートで指定できる件数は最大 ${MAX_IMPORT_ITEMS} 件です。` },
+      400
+    );
+  }
+
+  const requestOrigin = new URL(c.req.url).origin;
+  const nowSeconds = Math.floor(Date.now() / 1000);
+  const nowIso = new Date(nowSeconds * 1000).toISOString();
+
+  let imported = 0;
+  let skipped = 0;
+  const failed: Array<{ code: string; error: string }> = [];
+
+  for (const rawItem of body.items) {
+    if (!rawItem || typeof rawItem !== 'object') {
+      failed.push({ code: '', error: '項目がオブジェクト形式ではありません。' });
+      continue;
+    }
+
+    const item = rawItem as Record<string, unknown>;
+    const rawCode = item.code;
+    const rawUrl = item.originalUrl ?? item.url;
+
+    if (typeof rawCode !== 'string' || rawCode.trim().length === 0) {
+      failed.push({ code: '', error: 'code が指定されていません。' });
+      continue;
+    }
+
+    const validation = validateShortenInput(rawUrl, rawCode, requestOrigin, undefined, item.note);
+    if (!validation.valid || !validation.customCode) {
+      failed.push({
+        code: rawCode.trim(),
+        error: validation.valid ? 'code が不正です。' : validation.error,
+      });
+      continue;
+    }
+
+    const code = validation.customCode;
+
+    let expiration: number | undefined;
+    let putOptions: KVNamespacePutOptions | undefined;
+    if (typeof item.expiresAt === 'string' && item.expiresAt.trim().length > 0) {
+      const parsedExpMs = Date.parse(item.expiresAt);
+      if (Number.isNaN(parsedExpMs)) {
+        failed.push({ code, error: 'expiresAt の日時形式が不正です。' });
+        continue;
+      }
+      const expSeconds = Math.floor(parsedExpMs / 1000);
+      if (expSeconds <= nowSeconds + 60) {
+        skipped++;
+        continue;
+      }
+      expiration = expSeconds;
+      putOptions = { expiration };
+    }
+
+    if (mode === 'skip') {
+      const existing = await c.env.URLS_KV.get(code);
+      if (existing !== null) {
+        skipped++;
+        continue;
+      }
+    }
+
+    const clicks =
+      typeof item.clicks === 'number' && Number.isInteger(item.clicks) && item.clicks >= 0
+        ? item.clicks
+        : 0;
+    const createdAt =
+      typeof item.createdAt === 'string' && !Number.isNaN(Date.parse(item.createdAt))
+        ? item.createdAt
+        : nowIso;
+
+    const record = {
+      url: validation.url,
+      clicks,
+      createdAt,
+      expiration,
+      note: validation.note ?? null,
+    };
+
+    await c.env.URLS_KV.put(code, serializeUrlRecord(record), putOptions);
+    imported++;
+  }
+
+  return c.json({ imported, skipped, failed }, 200);
+});
+
 apiRoutes.put('/urls/:code', requireAdminPasscode, async (c) => {
   let body: Record<string, unknown>;
   try {
