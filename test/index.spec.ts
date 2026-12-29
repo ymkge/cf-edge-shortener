@@ -867,4 +867,90 @@ describe('cf-edge-shortener', () => {
     });
     expect(afterOverwriteRes.headers.get('location')).toBe('https://example.com/overwritten');
   });
+
+  it('パスコード認証を連続5回失敗すると 429 Too Many Requests でブロックされ、別IPは影響を受けない', async () => {
+    const blockedIp = '203.0.113.10';
+    const otherIp = '203.0.113.20';
+
+    // 1〜4回目の失敗は 401
+    for (let i = 0; i < 4; i++) {
+      const failRes = await SELF.fetch('http://localhost:8787/api/auth/verify', {
+        headers: {
+          'CF-Connecting-IP': blockedIp,
+          'X-Admin-Passcode': 'wrong-passcode',
+        },
+      });
+      expect(failRes.status).toBe(401);
+    }
+
+    // 5回目の失敗で 429
+    const fifthRes = await SELF.fetch('http://localhost:8787/api/auth/verify', {
+      headers: {
+        'CF-Connecting-IP': blockedIp,
+        'X-Admin-Passcode': 'wrong-passcode',
+      },
+    });
+    expect(fifthRes.status).toBe(429);
+    expect(Number(fifthRes.headers.get('retry-after'))).toBeGreaterThan(0);
+
+    // ブロック中は正しいパスコードでも 429
+    const blockedValidRes = await SELF.fetch('http://localhost:8787/api/auth/verify', {
+      headers: {
+        'CF-Connecting-IP': blockedIp,
+        'X-Admin-Passcode': TEST_PASSCODE,
+      },
+    });
+    expect(blockedValidRes.status).toBe(429);
+
+    // 別 IP からは 3回失敗後に成功するとカウントがリセットされる
+    for (let i = 0; i < 3; i++) {
+      const otherFailRes = await SELF.fetch('http://localhost:8787/api/auth/verify', {
+        headers: {
+          'CF-Connecting-IP': otherIp,
+          'X-Admin-Passcode': 'wrong-passcode',
+        },
+      });
+      expect(otherFailRes.status).toBe(401);
+    }
+
+    const otherOkRes = await SELF.fetch('http://localhost:8787/api/auth/verify', {
+      headers: {
+        'CF-Connecting-IP': otherIp,
+        'X-Admin-Passcode': TEST_PASSCODE,
+      },
+    });
+    expect(otherOkRes.status).toBe(200);
+
+    // 成功でリセットされたため、再度 4 回失敗しても 429 にならない
+    for (let i = 0; i < 4; i++) {
+      const retryFailRes = await SELF.fetch('http://localhost:8787/api/auth/verify', {
+        headers: {
+          'CF-Connecting-IP': otherIp,
+          'X-Admin-Passcode': 'wrong-passcode',
+        },
+      });
+      expect(retryFailRes.status).toBe(401);
+    }
+
+    // 内部レート制限キーが一覧・エクスポートに混入しないこと
+    const listRes = await SELF.fetch('http://localhost:8787/api/urls?limit=100', {
+      headers: {
+        'CF-Connecting-IP': '203.0.113.30',
+        'X-Admin-Passcode': TEST_PASSCODE,
+      },
+    });
+    expect(listRes.status).toBe(200);
+    const listBody = (await listRes.json()) as { items: Array<{ code: string }> };
+    expect(listBody.items.some((item) => item.code.startsWith('__ratelimit:'))).toBe(false);
+
+    const exportRes = await SELF.fetch('http://localhost:8787/api/export', {
+      headers: {
+        'CF-Connecting-IP': '203.0.113.30',
+        'X-Admin-Passcode': TEST_PASSCODE,
+      },
+    });
+    expect(exportRes.status).toBe(200);
+    const exportBody = (await exportRes.json()) as { items: Array<{ code: string }> };
+    expect(exportBody.items.some((item) => item.code.startsWith('__ratelimit:'))).toBe(false);
+  });
 });

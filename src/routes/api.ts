@@ -1,7 +1,7 @@
 import { Hono } from 'hono';
 import { renderSVG } from 'uqr';
 import type { Bindings } from '../types';
-import { requireAdminPasscode } from '../utils/auth';
+import { isInternalKey, requireAdminPasscode } from '../utils/auth';
 import { generateUniqueShortCode } from '../utils/id';
 import { parseUrlRecord, serializeUrlRecord } from '../utils/storage';
 import { validateShortenInput } from '../utils/validator';
@@ -129,8 +129,9 @@ async function fetchUrlItemsByKeys(
   keys: KVNamespaceListKey<unknown, string>[],
   requestOrigin: string
 ): Promise<UrlListItem[]> {
+  const publicKeys = keys.filter((key) => !isInternalKey(key.name));
   const entries = await Promise.all(
-    keys.map(async (key) => {
+    publicKeys.map(async (key) => {
       const raw = await kv.get(key.name);
       if (raw === null) {
         return null;
@@ -385,7 +386,7 @@ apiRoutes.put('/urls/:code', requireAdminPasscode, async (c) => {
   }
 
   const code = c.req.param('code');
-  const existingRaw = await c.env.URLS_KV.get(code);
+  const existingRaw = isInternalKey(code) ? null : await c.env.URLS_KV.get(code);
 
   if (existingRaw === null) {
     return c.json({ error: '指定された短縮URLは見つかりませんでした。' }, 404);
@@ -439,7 +440,7 @@ apiRoutes.put('/urls/:code', requireAdminPasscode, async (c) => {
 
 apiRoutes.delete('/urls/:code', requireAdminPasscode, async (c) => {
   const code = c.req.param('code');
-  const existing = await c.env.URLS_KV.get(code);
+  const existing = isInternalKey(code) ? null : await c.env.URLS_KV.get(code);
 
   if (existing === null) {
     return c.json({ error: '指定された短縮URLは見つかりませんでした。' }, 404);
@@ -451,7 +452,7 @@ apiRoutes.delete('/urls/:code', requireAdminPasscode, async (c) => {
 
 apiRoutes.get('/qr/:code', async (c) => {
   const code = c.req.param('code');
-  const existing = await c.env.URLS_KV.get(code);
+  const existing = isInternalKey(code) ? null : await c.env.URLS_KV.get(code);
 
   if (existing === null) {
     return c.json({ error: '指定された短縮URLは見つかりませんでした。' }, 404);
